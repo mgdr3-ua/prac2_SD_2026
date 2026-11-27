@@ -73,7 +73,7 @@ public class ConsumidorKafka implements Runnable {
             System.out.println("Consumidor Kafka iniciado.");
             System.out.println("Broker: " + broker);
             System.out.println(
-                    "Escuchando ordenes para: " + idEstacion
+                    "Esperando órdenes de riego para la estación " + idEstacion + "."
             );
 
             // Esperamos ordenes continuamente
@@ -91,9 +91,7 @@ public class ConsumidorKafka implements Runnable {
 
                     if (partes.length < 3) {
 
-                        System.out.println(
-                                "Orden incorrecta: " + contenido
-                        );
+                        System.out.println("La estación " + idEstacion + " ha recibido una orden incorrecta. " + TextoConsola.describir(contenido));
                         continue;
                     }
 
@@ -102,9 +100,7 @@ public class ConsumidorKafka implements Runnable {
                         continue;
                     }
 
-                    System.out.println(
-                            "Orden Kafka recibida: " + contenido
-                    );
+                    System.out.println(TextoConsola.describir(contenido));
 
                     try {
 
@@ -186,9 +182,7 @@ public class ConsumidorKafka implements Runnable {
 
                     } catch (NumberFormatException e) {
 
-                        System.out.println(
-                                "ERROR: duracion incorrecta en " + contenido
-                        );
+                        System.out.println("La orden recibida para la estación " + idEstacion + " contiene una duración incorrecta. " + TextoConsola.describir(contenido));
 
                     } catch (Exception e) {
 

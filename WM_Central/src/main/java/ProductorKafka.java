@@ -36,10 +36,10 @@ public class ProductorKafka implements AutoCloseable {
 
         productor.send(registro, (resultado, error) -> {
             if (error != null) {
-                System.err.println("[KAFKA] Error al enviar notificacion: "
+                System.err.println("Error al enviar notificacion: "
                         + error.getMessage());
             } else {
-                System.out.println("[KAFKA] Notificacion enviada: " + mensaje);
+                System.out.println("Notificación enviada al operario " + idOperario + ". " + TextoConsola.describir(mensaje));
             }
         });
     }
@@ -48,8 +48,8 @@ public class ProductorKafka implements AutoCloseable {
     public void enviarSolicitudRiego(String idOperario, String mensaje) {
         productor.send(new ProducerRecord<>("solicitudes-riego", idOperario, mensaje),
                 (resultado, error) -> {
-                    if (error != null) System.err.println("[KAFKA] Error enviando solicitud: " + error.getMessage());
-                    else System.out.println("[KAFKA] Solicitud enviada: " + mensaje);
+                    if (error != null) System.err.println("Error enviando solicitud: " + error.getMessage());
+                    else System.out.println("Solicitud enviada a la Central. " + TextoConsola.describir(mensaje));
                 });
     }
 
@@ -61,10 +61,10 @@ public class ProductorKafka implements AutoCloseable {
 
         productor.send(registro, (resultado, error) -> {
             if (error != null) {
-                System.err.println("[KAFKA] Error al enviar orden: "
+                System.err.println("Error al enviar orden: "
                         + error.getMessage());
             } else {
-                System.out.println("[KAFKA] Orden enviada: " + mensaje);
+                System.out.println("Orden enviada a la estación " + idEstacion + ". " + TextoConsola.describir(mensaje));
             }
         });
     }

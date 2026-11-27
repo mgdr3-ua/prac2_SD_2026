@@ -25,7 +25,7 @@ public class ConsultarEstaciones {
                 String id = resultados.getString("id");
                 String ubicacion = resultados.getString("ubicacion");
 
-                System.out.println("ID: " + id + " | Ubicacion: " + ubicacion + " | Estado: " + estado);            }
+                System.out.println("La estación " + id + " se encuentra en " + ubicacion + ". Estado: " + TextoConsola.estado(estado) + ".");            }
 
         } catch (SQLException e) {
             System.err.println("Error al consultar SQLite: " + e.getMessage());

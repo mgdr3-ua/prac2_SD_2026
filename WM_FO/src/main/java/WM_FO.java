@@ -104,9 +104,7 @@ public class WM_FO {
                         List.of("notificaciones-operarios")
                 );
 
-                System.out.println(
-                        "[FO] Escuchando notificaciones para " + idOperario
-                );
+                System.out.println("El operario " + idOperario + " está esperando notificaciones de la Central.");
 
                 while (!Thread.currentThread().isInterrupted()) {
 
@@ -135,9 +133,7 @@ public class WM_FO {
                         String tipo = campos[0];
                         String idSolicitud = campos[1];
 
-                        System.out.println(
-                                "[FO] Notificacion: " + registro.value()
-                        );
+                        System.out.println(TextoConsola.describir(registro.value()));
 
                         // Completa la consulta de disponibilidad correspondiente.
                         if (tipo.equals("LISTADO")) {
@@ -167,7 +163,7 @@ public class WM_FO {
 
             } catch (Exception e) {
                 System.err.println(
-                        "[FO] Error en consumidor: " + e.getMessage()
+                        "Error al recibir notificaciones: " + e.getMessage()
                 );
                 consumidorPreparado.countDown();
             }
@@ -213,7 +209,7 @@ public class WM_FO {
                     )
             ).get(10, TimeUnit.SECONDS);
 
-            System.out.println("[FO] Solicitud enviada: " + mensaje);
+            System.out.println(TextoConsola.describir(mensaje));
 
         } catch (Exception e) {
             // Si falla el envío, se elimina la solicitud pendiente.
@@ -238,7 +234,7 @@ public class WM_FO {
         try {
             productor.send(new ProducerRecord<>("solicitudes-riego", idOperario,
                     "CONSULTAR#" + consultaId + "#" + idOperario)).get(10, TimeUnit.SECONDS);
-            System.out.println("[FO] Estaciones disponibles: " + respuesta.get(20, TimeUnit.SECONDS));
+            System.out.println("El operario " + idOperario + " ha consultado las estaciones disponibles. Resultado: " + respuesta.get(20, TimeUnit.SECONDS) + ".");
         } finally {
             // La consulta se retira tanto si finaliza como si produce un error.
             consultas.remove(consultaId);
@@ -275,7 +271,7 @@ public class WM_FO {
             String[] datos = linea.split("#", -1);
 
             if (datos.length != 2) {
-                System.out.println("[FO] Linea incorrecta: " + linea);
+                System.out.println("Se ha omitido una línea del fichero de riegos porque su formato es incorrecto: " + linea.replace("#", ", ") + ".");
                 continue;
             }
 
@@ -292,30 +288,26 @@ public class WM_FO {
                             300, TimeUnit.SECONDS
                     );
 
-                    System.out.println(
-                            "[FO] Solicitud completada: " + respuesta
-                    );
+                    System.out.println("Resultado recibido. " + TextoConsola.describir(respuesta));
 
                 } catch (java.util.concurrent.TimeoutException e) {
                     // Se cancela la espera local si no llega respuesta a tiempo.
-                    System.out.println("[FO] Tiempo de espera agotado para " + estacion);
+                    System.out.println("Se ha agotado el tiempo de espera del operario " + idOperario + " para la estación " + estacion + ".");
                     resultado.cancel(false);
                 }
                 // Solo esperar cuando quede otra solicitud valida por procesar.
                 if (lineas.subList(indice + 1, lineas.size()).stream()
                         .anyMatch(s -> !s.isBlank() && !s.trim().startsWith("#"))) {
-                    System.out.println("[FO] Esperando 4 segundos...");
+                    System.out.println("El operario " + idOperario + " esperará 4 segundos antes de la siguiente solicitud.");
                     Thread.sleep(4000);
                 }
 
             } catch (NumberFormatException e) {
-                System.out.println(
-                        "[FO] Duracion incorrecta: " + linea
-                );
+                System.out.println("La duración indicada en el fichero no es correcta: " + linea.replace("#", ", ") + ".");
             }
         }
 
-        System.out.println("[FO] Fichero procesado.");
+        System.out.println("El fichero de solicitudes del operario " + idOperario + " se ha procesado.");
     }
 
     /**
@@ -376,9 +368,7 @@ public class WM_FO {
                 }
 
             } catch (Exception e) {
-                System.out.println(
-                        "[FO] Error: " + e.getMessage()
-                );
+                System.out.println("No se pudo completar la operación del operario " + idOperario + ": " + e.getMessage());
             }
         }
     }
@@ -409,15 +399,13 @@ public class WM_FO {
             if (!operario.consumidorPreparado.await(
                     90, TimeUnit.SECONDS)) {
                 System.out.println(
-                        "[FO] No se pudo preparar el consumidor Kafka."
+                        "No se pudo preparar la recepción de notificaciones Kafka."
                 );
                 operario.productor.close();
                 return;
             }
 
-            System.out.println(
-                    "[FO] Operario iniciado: " + idOperario
-            );
+            System.out.println("El operario " + idOperario + " se ha iniciado correctamente.");
 
             operario.menu();
 

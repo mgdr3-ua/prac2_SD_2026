@@ -58,9 +58,9 @@ public class MotorRiego implements AutoCloseable {
     private void publicar(String mensaje) {
         productor.send(new ProducerRecord<>("eventos-estaciones", idEstacion, mensaje),
                 (meta, error) -> {
-                    if (error != null) System.err.println("[ENGINE] Error Kafka: " + error.getMessage());
+                    if (error != null) System.err.println("No se ha podido comunicar el evento de la estación " + idEstacion + " a Kafka: " + error.getMessage());
                 });
-        System.out.println("[RIEGO] " + mensaje);
+        System.out.println(TextoConsola.describir(mensaje));
     }
 
     // Una peticion local NO abre directamente la valvula: CENTRAL debe autorizarla.
@@ -80,7 +80,7 @@ public class MotorRiego implements AutoCloseable {
         String solicitud = "SOLICITAR#" + id + "#" + idOperario + "#" + idEstacion + "#" + duracion;
         productor.send(new ProducerRecord<>("solicitudes-riego", idOperario, solicitud))
                 .get(10, TimeUnit.SECONDS);
-        System.out.println("[ENGINE] Solicitud enviada a CENTRAL: " + solicitud);
+        System.out.println("Solicitud enviada a la Central. " + TextoConsola.describir(solicitud));
     }
 
     /**
@@ -181,11 +181,12 @@ public class MotorRiego implements AutoCloseable {
      */
     public void pararActual() {
         if (!regando) {
-            System.out.println("[RIEGO] No hay riego activo.");
+            System.out.println("La estación " + idEstacion + " no tiene ningún riego activo.");
             return;
         }
+        String solicitud = solicitudActual;
         solicitarParada("MANUAL");
-        System.out.println("[RIEGO] Parada manual solicitada.");
+        System.out.println("Se ha solicitado una parada manual del riego en la estación " + idEstacion + ". Solicitud: " + solicitud + ".");
     }
 
     /**
@@ -216,7 +217,7 @@ public class MotorRiego implements AutoCloseable {
      */
     public synchronized void activar(String idAdministracion) {
         if (averia.get()) {
-            System.out.println("[ENGINE] No se puede activar durante una fuga.");
+            System.out.println("La estación " + idEstacion + " no puede activarse mientras exista una fuga. Orden: " + idAdministracion + ".");
             return;
         }
         bloqueada = false;

@@ -33,6 +33,23 @@ public class WM_WS_M {
      *
      * La conexión se cierra automáticamente al finalizar la operación.
      */
+    private static String describirMensaje(String mensaje) {
+        String[] campos = mensaje.split("#", -1);
+        if (campos.length == 3) {
+            String id = campos[1];
+            switch (campos[0]) {
+                case "REGISTRO": return "La estación " + id + " solicita registrarse desde " + campos[2] + ".";
+                case "ESTADO": return "La estación " + id + " comunica su nuevo estado: " + campos[2].replace('_', ' ') + ".";
+                case "AVERIA": return "FUGA".equals(campos[2])
+                        ? "Se ha detectado una fuga en la estación " + id + ". Se notifica a la Central."
+                        : "La estación " + id + " informa de que la avería ha sido resuelta.";
+                default: break;
+            }
+        }
+        return "La estación " + idEstacion + " ha enviado un mensaje no reconocido: "
+                + String.join(", ", campos) + ".";
+    }
+
     private static boolean notificarCentral(String mensaje) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(ipCentral, puertoCentral), 3000);
@@ -42,10 +59,25 @@ public class WM_WS_M {
             salida.writeUTF(mensaje);
             salida.flush();
             String respuesta = entrada.readUTF();
-            System.out.println("[CENTRAL] " + mensaje + " -> " + respuesta);
+            System.out.println(describirMensaje(mensaje));
+            String[] estadoRespuesta = respuesta.split("#", -1);
+            if (estadoRespuesta.length == 3) {
+                if ("OK".equals(estadoRespuesta[1])) {
+                    String[] datosEnviados = mensaje.split("#", -1);
+                    if (datosEnviados.length == 3 && "REGISTRO".equals(datosEnviados[0])) {
+                        System.out.println("La estación " + idEstacion + " se ha registrado correctamente desde " + datosEnviados[2] + ".");
+                    } else {
+                        System.out.println("La Central ha confirmado la operación de la estación " + idEstacion + ". " + estadoRespuesta[2] + ".");
+                    }
+                } else {
+                    System.out.println("La Central ha rechazado la operación de la estación " + idEstacion + ". Motivo: " + estadoRespuesta[2] + ".");
+                }
+            } else {
+                System.out.println("La Central ha enviado una respuesta no reconocida a la estación " + idEstacion + ".");
+            }
             return respuesta.startsWith("STATUS#OK#");
         } catch (IOException e) {
-            System.err.println("[MONITOR] CENTRAL no disponible: " + e.getMessage());
+            System.err.println("La estación " + idEstacion + " no puede comunicarse con la Central: " + e.getMessage());
             return false;
         }
     }
@@ -80,7 +112,7 @@ public class WM_WS_M {
 
         // La estación debe registrarse correctamente antes de iniciar la supervisión.
         if (!notificarCentral("REGISTRO#" + idEstacion + "#" + ubicacion)) {
-            System.err.println("Registro de la estacion rechazado. No se inicia el monitor.");
+            System.err.println("No se ha podido registrar la estación " + idEstacion + ". El Monitor no se iniciará.");
             return;
         }
 
@@ -89,10 +121,10 @@ public class WM_WS_M {
 
         // Servidor TCP que permanece escuchando conexiones del Engine.
         try (ServerSocket servidor = new ServerSocket(puertoMonitor)) {
-            System.out.println("[MONITOR] " + idEstacion + " escuchando Engine en " + puertoMonitor);
+            System.out.println("El Monitor de la estación " + idEstacion + " espera al Engine en el puerto " + puertoMonitor + ".");
             boolean incidenciaNotificada = false;
             while (!Thread.currentThread().isInterrupted()) {
-                System.out.println("[MONITOR] Esperando conexion o reconexion del Engine...");
+                System.out.println("La estación " + idEstacion + " está esperando la conexión o reconexión de su Engine.");
                 try (Socket engine = servidor.accept()) {
                     engine.setSoTimeout(10000); // El primer arranque Kafka puede tardar unos segundos.
                     DataInputStream entrada = new DataInputStream(engine.getInputStream());
@@ -101,7 +133,7 @@ public class WM_WS_M {
                     // La identidad procede del Monitor, que ya se ha registrado en CENTRAL.
                     salida.writeUTF("ID#" + idEstacion);
                     salida.flush();
-                    System.out.println("[MONITOR] Engine conectado: " + engine.getRemoteSocketAddress());
+                    System.out.println("El Engine de la estación " + idEstacion + " se ha conectado desde " + engine.getRemoteSocketAddress() + ".");
                     boolean primerOK = true;
 
                     // Supervisión periódica mediante intercambio de mensajes PING/OK.
@@ -123,14 +155,14 @@ public class WM_WS_M {
                                 notificarCentral("ESTADO#" + idEstacion + "#DISPONIBLE");
                             }
                             primerOK = false;
-                            System.out.println("[MONITOR] " + idEstacion + " -> SALUDABLE");
+                            System.out.println("El Monitor confirma que el Engine de la estación " + idEstacion + " funciona correctamente.");
                         } else {
 
                             // Una respuesta distinta de OK se interpreta como incidencia.
                             if (!incidenciaNotificada) {
                                 incidenciaNotificada = notificarCentral("AVERIA#" + idEstacion + "#FUGA");
                             }
-                            System.out.println("[MONITOR] ALARMA en " + idEstacion + ": " + respuesta);
+                            System.out.println("El Monitor ha detectado una incidencia en la estación " + idEstacion + ". Respuesta del Engine: " + respuesta + ".");
                         }
                         Thread.sleep(1000);
                     }
@@ -138,7 +170,7 @@ public class WM_WS_M {
                     Thread.currentThread().interrupt();
                 } catch (IOException e) {
                     // Incluye cierre de socket y timeout de respuesta: se trata como incidencia.
-                    System.err.println("[MONITOR] Engine desconectado/sin respuesta: " + e.getMessage());
+                    System.err.println("Se ha perdido la conexión o respuesta del Engine de la estación " + idEstacion + ": " + e.getMessage());
                     if (!incidenciaNotificada) {
                         incidenciaNotificada = notificarCentral("AVERIA#" + idEstacion + "#FUGA");
                     }
@@ -146,7 +178,7 @@ public class WM_WS_M {
                 }
             }
         } catch (IOException e) {
-            System.err.println("[MONITOR] No se pudo abrir el servidor: " + e.getMessage());
+            System.err.println("No se pudo iniciar el Monitor de la estación " + idEstacion + ": " + e.getMessage());
         }
     }
 }

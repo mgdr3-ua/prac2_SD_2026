@@ -46,7 +46,7 @@ public class ConsumidorKafka extends Thread {
                 for (ConsumerRecord<String, String> mensaje : mensajes) {
                     String solicitud = mensaje.value();
 
-                    System.out.println("[KAFKA] Solicitud recibida: " + solicitud);
+                    System.out.println(TextoConsola.describir(solicitud));
 
                     // Separamos los campos utilizando el protocolo acordado.
                     String[] campos = solicitud.split("#", -1);
@@ -59,14 +59,14 @@ public class ConsumidorKafka extends Thread {
                             productor.notificarOperario(campos[2],
                                     "LISTADO#" + campos[1] + "#" + campos[2] + "#" + listado);
                         } catch (SQLException e) {
-                            System.err.println("[CENTRAL] Error consultando estaciones: " + e.getMessage());
+                            System.err.println("No se pudieron consultar las estaciones disponibles: " + e.getMessage());
                         }
                         continue;
                     }
 
                     // Una solicitud debe tener exactamente 5 campos.
                     if (campos.length != 5 || !campos[0].equals("SOLICITAR")) {
-                        System.out.println("[KAFKA] Formato de solicitud incorrecto.");
+                        System.out.println("La Central ha recibido una solicitud con un formato incorrecto.");
                         continue;
                     }
 
@@ -81,17 +81,17 @@ public class ConsumidorKafka extends Thread {
                         duracion = Integer.parseInt(campos[4]);
 
                         if (duracion <= 0) {
-                            System.out.println("[KAFKA] Duracion no valida.");
+                            System.out.println("La duración solicitada no es válida.");
                             continue;
                         }
                     } catch (NumberFormatException e) {
-                        System.out.println("[KAFKA] Duracion no valida.");
+                        System.out.println("La duración solicitada no es válida.");
                         continue;
                     }
 
                     // Comprobamos que los identificadores no esten vacios.
                     if (idSolicitud.isBlank() || idOperario.isBlank() || idEstacion.isBlank()) {
-                        System.out.println("[KAFKA] Faltan identificadores en la solicitud.");
+                        System.out.println("No se puede procesar la solicitud: faltan identificadores de solicitud, operario o estación.");
                         continue;
                     }
 
@@ -104,7 +104,7 @@ public class ConsumidorKafka extends Thread {
                     // Consultamos SQLite para validar la solicitud.
                     try {
                         if (!BaseDatos.operarioRegistrado(idOperario)) {
-                            System.out.println("[KAFKA] Solicitud " + idSolicitud + " rechazada: operario no registrado.");
+                            System.out.println("La solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + " ha sido rechazada. Motivo: operario no registrado.");
 
                             String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#OPERARIO_INVALIDO";
 
@@ -141,7 +141,7 @@ public class ConsumidorKafka extends Thread {
                                 }
                             }
 
-                            System.out.println("[KAFKA] Solicitud " + idSolicitud + " rechazada: " + motivo);
+                            System.out.println("La solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + " ha sido rechazada. Motivo: " + TextoConsola.motivo(motivo) + ".");
 
                             String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#" + motivo;
 
@@ -149,10 +149,7 @@ public class ConsumidorKafka extends Thread {
                             continue;
                         }
 
-                        System.out.println("[KAFKA] Solicitud " + idSolicitud + " validada correctamente.");
-                        System.out.println("Estacion: " + idEstacion);
-                        System.out.println("Operario: " + idOperario);
-                        System.out.println("Duracion maxima: " + duracion + " segundos.");
+                        System.out.println("La Central ha validado la solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + ". Duración: " + duracion + " segundos.");
 
                         // Enviamos al motor la orden de iniciar el riego.
                         String orden = "INICIAR#" + idSolicitud + "#" + idEstacion + "#" + idOperario + "#" + duracion;
@@ -165,10 +162,10 @@ public class ConsumidorKafka extends Thread {
                             // Comprobamos por que no se ha podido guardar
                             if (SolicitudesActivas.obtenerOperario(idSolicitud) != null) {
                                 motivo = "ERROR";
-                                System.out.println("[CENTRAL] Solicitud duplicada: " + idSolicitud);
+                                System.out.println("La solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + " está duplicada.");
                             } else {
                                 motivo = "OCUPADA";
-                                System.out.println("[CENTRAL] Estacion ocupada: " + idEstacion);
+                                System.out.println("La estación " + idEstacion + " ya está ocupada. Solicitud rechazada: " + idSolicitud + ". Operario: " + idOperario + ".");
                             }
 
                             String notificacion = "RECHAZADA#" + idSolicitud + "#" + idOperario
@@ -182,7 +179,7 @@ public class ConsumidorKafka extends Thread {
                         productor.enviarOrdenEstacion(idEstacion, orden);
                     
                     } catch (SQLException e) {
-                        System.err.println("[KAFKA] Error al consultar SQLite: " + e.getMessage());
+                        System.err.println("La Central no ha podido consultar la base de datos: " + e.getMessage());
                     }
                 }
             }

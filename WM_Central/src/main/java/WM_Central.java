@@ -74,7 +74,7 @@ public class WM_Central {
                 while (!Thread.currentThread().isInterrupted()) {
                     Thread.sleep(10000);
                     for (SolicitudesActivas.Expirada caducada : SolicitudesActivas.expirar(45000)) {
-                        System.out.println("[CENTRAL] Sin respuesta/progreso: " + caducada.idSolicitud());
+                        System.out.println("La Central no ha recibido respuesta o progreso de la solicitud " + caducada.idSolicitud() + " del operario " + caducada.idOperario() + " para la estación " + caducada.idEstacion() + ".");
                         if (caducada.iniciada()) {
                             productor.enviarOrdenEstacion(caducada.idEstacion(),
                                     "PARAR#" + caducada.idSolicitud() + "#" + caducada.idEstacion());
@@ -87,7 +87,7 @@ public class WM_Central {
                     }
                 }
             } catch (Exception e) {
-                System.err.println("[CENTRAL] Vigilante finalizado: " + e.getMessage());
+                System.err.println("Ha finalizado la supervisión de solicitudes: " + e.getMessage());
             }
         }, "Vigilante-solicitudes");
         vigilante.setDaemon(true);
@@ -98,7 +98,7 @@ public class WM_Central {
         while (true) {
              Socket socketCliente = servidor.accept();
 
-            System.out.println("Nueva conexion recibida desde " + socketCliente.getInetAddress() + ":" + socketCliente.getPort());
+            System.out.println("Nueva conexión recibida desde " + socketCliente.getInetAddress() + ", puerto " + socketCliente.getPort() + ".");
             
             // Creamos un hilo independiente para atender a este cliente
             HiloCentral hilo = new HiloCentral(socketCliente, kafka);

@@ -31,13 +31,13 @@ public class ConsumidorEventosKafka extends Thread {
                 var mensajes = consumidor.poll(Duration.ofMillis(1000));
                 for (ConsumerRecord<String, String> mensaje : mensajes) {
                     String contenido = mensaje.value();
-                    System.out.println("[KAFKA] Evento del motor: " + contenido);
+                    System.out.println(TextoConsola.describir(contenido));
                     String[] c = contenido.split("#", -1);
                     try {
                         if (c.length == 4 && c[0].equals("INICIADO")) {
                             String sol = c[1], est = c[2], op = c[3];
                             if (!SolicitudesActivas.esValida(sol, op, est)) {
-                                System.out.println("[CENTRAL] INICIADO ignorado: solicitud no valida.");
+                                System.out.println("Se ha ignorado un inicio de riego porque la solicitud " + sol + " del operario " + op + " para la estación " + est + " no es válida.");
                                 continue;
                             }
                             SolicitudesActivas.actividad(sol, true);
@@ -47,7 +47,7 @@ public class ConsumidorEventosKafka extends Thread {
                                 BaseDatos.iniciarDatosRiego(est, op);
                                 productor.notificarOperario(op, "ACEPTADA#" + sol + "#" + op + "#" + est);
                             } else {
-                                System.out.println("[CENTRAL] INICIADO en estacion no disponible: " + est);
+                                System.out.println("La estación " + est + " no está disponible para iniciar la solicitud " + sol + " del operario " + op + ".");
                             }
                         } else if (c.length == 6 && c[0].equals("PROGRESO")) {
                             String sol = c[1], est = c[2];
@@ -63,7 +63,7 @@ public class ConsumidorEventosKafka extends Thread {
                         } else if (c.length == 7 && c[0].equals("FINALIZADO")) {
                             String sol = c[1], est = c[2], op = c[3], motivo = c[4];
                             if (!SolicitudesActivas.esValida(sol, op, est)) {
-                                System.out.println("[CENTRAL] FINALIZADO ignorado: solicitud no valida.");
+                                System.out.println("Se ha ignorado la finalización de la solicitud " + sol + " del operario " + op + " para la estación " + est + " porque no es válida.");
                                 continue;
                             }
                             // No sobrescribir bloqueos ni fugas previamente registradas.
@@ -78,7 +78,7 @@ public class ConsumidorEventosKafka extends Thread {
                                     + "#" + est + "#" + motivo + "#" + c[5] + "#" + c[6]);
                             SolicitudesActivas.eliminar(sol);
                             BaseDatos.eliminarDatosRiego(est);
-                            System.out.println("[CENTRAL] Riego finalizado en " + est + ", motivo " + motivo);
+                            System.out.println("La Central ha registrado la finalización de la solicitud " + sol + " del operario " + op + " para la estación " + est + ". Motivo: " + TextoConsola.motivo(motivo) + ".");
                         } else if (c.length == 4 && c[0].equals("RECHAZADO")) {
                             // RECHAZADO#solicitud#estacion#motivo
                             String sol = c[1], est = c[2];
@@ -88,18 +88,18 @@ public class ConsumidorEventosKafka extends Thread {
                             SolicitudesActivas.eliminar(sol);
                             BaseDatos.eliminarDatosRiego(est);
                         } else if (c.length == 3 && (c[0].equals("BLOQUEADA") || c[0].equals("ACTIVADA"))) {
-                            System.out.println("[CENTRAL] Confirmacion motor: " + contenido);
+                            System.out.println(TextoConsola.describir(contenido));
                         } else {
-                            System.out.println("[CENTRAL] Evento no reconocido: " + contenido);
+                            System.out.println("La Central ha recibido un evento no reconocido. " + TextoConsola.describir(contenido));
                         }
                     } catch (Exception e) {
-                        System.err.println("[CENTRAL] Error procesando evento: " + e.getMessage());
+                        System.err.println("La Central no ha podido procesar el evento recibido: " + e.getMessage());
                     }
                 }
                 if (!mensajes.isEmpty()) consumidor.commitSync();
             }
         } catch (Exception e) {
-            System.err.println("[KAFKA] Error al recibir eventos: " + e.getMessage());
+            System.err.println("La Central no ha podido recibir eventos de Kafka: " + e.getMessage());
             e.printStackTrace();
         }
     }

@@ -63,13 +63,13 @@ public class MenuCentral extends Thread {
                             if (BaseDatos.bloquearEstacion(est)) {
                                 String orden = "BLOQUEAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
-                                System.out.println("[CENTRAL] Bloqueo enviado: " + est);
+                                System.out.println("La Central ha enviado una orden de bloqueo a la estación " + est + ".");
                             } else System.out.println("No se puede bloquear: " + est);
                         } else if (opcion.equals("3")) {
                             if (BaseDatos.activarEstacion(est)) {
                                 String orden = "ACTIVAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
-                                System.out.println("[CENTRAL] Activacion enviada: " + est);
+                                System.out.println("La Central ha enviado una orden de activación a la estación " + est + ".");
                             } else System.out.println("No se puede activar: " + est);
                         } else {
                             // Misma ruta de validacion que WM_FO (no saltar autorizacion).
@@ -77,7 +77,7 @@ public class MenuCentral extends Thread {
                                 String solicitud = "SOLICITAR#SOL-" + UUID.randomUUID().toString().substring(0, 8)
                                         + "#ADMIN#" + est + "#" + duracion;
                                 productor.enviarSolicitudRiego("ADMIN", solicitud);
-                                System.out.println("[CENTRAL] Solicitud administrativa: " + solicitud);
+                                System.out.println("Solicitud administrativa enviada. " + TextoConsola.describir(solicitud));
                             } else System.out.println("Estacion no disponible: " + est);
                         }
                     }

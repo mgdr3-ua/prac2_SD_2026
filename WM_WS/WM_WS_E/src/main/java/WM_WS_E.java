@@ -57,7 +57,7 @@ public class WM_WS_E {
                 throw new IOException("El monitor no ha enviado el ID de estacion.");
             }
             String idEstacion = bienvenida.substring(3);
-            System.out.println("[ENGINE] Estacion " + idEstacion + " | Kafka " + broker);
+            System.out.println("El motor de la estación " + idEstacion + " se ha iniciado correctamente. Broker Kafka: " + broker + ".");
 
             // Estado de avería compartido entre los hilos de ejecución.
             AtomicBoolean averia = new AtomicBoolean(false);
@@ -81,13 +81,13 @@ public class WM_WS_E {
                                 // Simula una fuga y solicita la interrupción del riego.
                                 case "F" -> {
                                     motor.notificarFuga();
-                                    System.out.println("[ENGINE] Fuga simulada. Avisando al monitor.");
+                                    System.out.println("Se ha simulado una fuga en la estación " + idEstacion + ". Se avisará al Monitor.");
                                 }
 
                                 // Elimina el estado de avería para recuperar la estación.
                                 case "R" -> {
                                     averia.set(false);
-                                    System.out.println("[ENGINE] Fuga resuelta.");
+                                    System.out.println("Se ha resuelto la fuga de la estación " + idEstacion + ".");
                                 }
 
                                 // Solicita la parada manual del riego activo.
@@ -104,7 +104,7 @@ public class WM_WS_E {
                                 default -> System.out.println("Opciones: F, R, P, I");
                             }
                         } catch (Exception e) {
-                            System.err.println("[ENGINE] Entrada incorrecta: " + e.getMessage());
+                            System.err.println("La estación " + idEstacion + " ha recibido una opción incorrecta: " + e.getMessage());
                         }
                     }
                 }, "Teclado-" + idEstacion);
@@ -120,14 +120,14 @@ public class WM_WS_E {
                         salida.writeUTF(averia.get() ? "KO" : "OK");
                         salida.flush();
                     } else {
-                        System.err.println("[ENGINE] Mensaje del monitor desconocido: " + mensaje);
+                        System.err.println("La estación " + idEstacion + " ha recibido un mensaje desconocido del Monitor: " + mensaje + ".");
                     }
                 }
             }
         } catch (IOException e) {
 
             // Informa de la pérdida de comunicación con el Monitor.
-            System.err.println("[ENGINE] Conexion con monitor perdida: " + e.getMessage());
+            System.err.println("Se ha perdido la conexión del Engine con el Monitor: " + e.getMessage());
         }
     }
 }

@@ -21,7 +21,7 @@ public void run() {
 
     try {
         // Mostramos qué cliente está siendo atendido
-        System.out.println("Hilo iniciado para el cliente: " + cliente.getInetAddress() + ":" + cliente.getPort());
+        System.out.println("La Central atiende una conexión desde " + cliente.getInetAddress() + ", puerto " + cliente.getPort() + ".");
 
         // Creamos el flujo para recibir datos del cliente
         DataInputStream entrada = new DataInputStream(cliente.getInputStream());
@@ -33,7 +33,7 @@ public void run() {
         String mensaje = entrada.readUTF();
 
         // Mostramos el mensaje recibido
-        System.out.println("Mensaje recibido: " + mensaje);
+        System.out.println(TextoConsola.describir(mensaje));
 
         // Separamos el mensaje utilizando # como delimitador
         String[] campos = mensaje.split("#", -1);
@@ -46,9 +46,7 @@ public void run() {
             String ubicacion = campos[2];
 
             // Mostramos los datos obtenidos
-            System.out.println("Tipo de mensaje: " + tipo);
-            System.out.println("ID de estacion: " + idEstacion);
-            System.out.println("Ubicacion: " + ubicacion);
+
 
            if (tipo.equals("REGISTRO") && !idEstacion.trim().isEmpty() && !ubicacion.trim().isEmpty()) {
 
@@ -57,6 +55,7 @@ public void run() {
                     BaseDatos.guardarEstacion(idEstacion, ubicacion);
 
                     // Solo confirmamos el registro si SQLite funciona.
+                    System.out.println("La estación " + idEstacion + " se ha registrado correctamente desde " + ubicacion + ".");
                     salida.writeUTF("STATUS#OK#Estacion registrada correctamente");
                     salida.flush();
 
@@ -90,6 +89,7 @@ public void run() {
                         boolean actualizada = BaseDatos.actualizarEstado(idEstacion, nuevoEstado);
 
                         if (actualizada) {
+                            System.out.println("La estación " + idEstacion + " ha actualizado su estado a " + TextoConsola.estado(nuevoEstado) + ".");
                             salida.writeUTF("STATUS#OK#Estado actualizado correctamente");
                         } else {
                             salida.writeUTF("STATUS#ERROR#No se puede actualizar el estado de la estacion");
@@ -139,7 +139,7 @@ public void run() {
 
                         if (actualizada) {
 
-                            System.out.println("Estacion " + idEstacion + " - Averia: " + tipoAveria);                            
+                            System.out.println("FUGA".equals(tipoAveria) ? "Se ha registrado una fuga en la estación " + idEstacion + "." : "La avería de la estación " + idEstacion + " se ha resuelto.");                            
                             salida.writeUTF("STATUS#OK#Averia procesada correctamente");
 
                         } else {
@@ -177,7 +177,7 @@ public void run() {
                                     "PARAR#" + activa.idSolicitud() + "#" + idEstacion);
                             BaseDatos.eliminarDatosRiego(idEstacion);
                         } catch (Exception e) {
-                            System.err.println("[CENTRAL] Error notificando fuga: " + e.getMessage());
+                            System.err.println("No se pudo notificar la fuga de la estación " + idEstacion + ": " + e.getMessage());
                         }
                     }, "Aviso-fuga-" + idEstacion);
                     aviso.setDaemon(true);

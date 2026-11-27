@@ -188,7 +188,7 @@ public class BaseDatos {
             sentencia.executeUpdate();
 
             // Mostramos un mensaje para confirmar la operación.
-            System.out.println("Estacion guardada en SQLite: " + id);
+            System.out.println("La estación " + id + " se ha guardado correctamente en la base de datos.");
         }
     }
 
