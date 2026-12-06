@@ -8,10 +8,10 @@ import java.time.Instant;
 public final class Auditoria {
 
     private Auditoria() {
-        // Evitamos crear objetos de esta clase auxiliar.
+        // solo contiene metodos para trabajar en la auditoria
     }
 
-    // Crea la tabla de auditoría si todavía no existe.
+    // Crea la tabla de auditoria si todavia no existe
     public static void crearTabla() throws SQLException {
 
         String sql = """
@@ -26,6 +26,8 @@ public final class Auditoria {
             )
             """;
 
+        // Utilizamos la conexion sqlite que ya tenemos en base de datos
+        // La conexion y la sentencia se cierran atuomaticamente
         try (Connection conexion = BaseDatos.conectar();
              Statement sentencia = conexion.createStatement()) {
 
@@ -33,7 +35,8 @@ public final class Auditoria {
         }
     }
 
-    // Guarda un acontecimiento en la base de datos.
+    // Guarda un evento, indicando quien lo realiza, desde donde,
+    // que accion se ha producido y cual es el resultado, en la base de datos.
     public static void registrar(
             String actor,
             String ipOrigen,
@@ -49,17 +52,17 @@ public final class Auditoria {
             """;
 
         try (Connection conexion = BaseDatos.conectar();
-             PreparedStatement sentencia =
-                     conexion.prepareStatement(sql)) {
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) { // permite insertar los datos
+                                                                            // sin encadenarlos en la consulta sql
 
-            sentencia.setString(1, Instant.now().toString());
+            sentencia.setString(1, Instant.now().toString()); // guardamos fecha y hora actual
             sentencia.setString(2, actor);
             sentencia.setString(3, ipOrigen);
             sentencia.setString(4, accion);
             sentencia.setString(5, resultado);
             sentencia.setString(6, descripcion);
 
-            sentencia.executeUpdate();
+            sentencia.executeUpdate(); //aÃ±ade evento en la tabla
         }
     }
 }
