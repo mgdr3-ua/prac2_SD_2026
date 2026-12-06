@@ -64,12 +64,32 @@ public class MenuCentral extends Thread {
                                 String orden = "BLOQUEAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
                                 System.out.println("La Central ha enviado una orden de bloqueo a la estación " + est + ".");
+
+                                // Guardamos la orden de bloqueo realizada desde el menu de Central.
+                                Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "BLOQUEO_ESTACION",
+                                    "ORDEN_ENVIADA",
+                                    "Orden de bloqueo enviada a la estacion " + est
+                                );
+                                
                             } else System.out.println("No se puede bloquear: " + est);
                         } else if (opcion.equals("3")) {
                             if (BaseDatos.activarEstacion(est)) {
                                 String orden = "ACTIVAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
                                 System.out.println("La Central ha enviado una orden de activación a la estación " + est + ".");
+
+                                // Registramos que se ha enviado una orden para activar la estacion.
+                                Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "ACTIVACION_ESTACION",
+                                    "ORDEN_ENVIADA",
+                                    "Orden de activacion enviada a la estacion " + est
+                                );
+
                             } else System.out.println("No se puede activar: " + est);
                         } else {
                             // Misma ruta de validacion que WM_FO (no saltar autorizacion).
