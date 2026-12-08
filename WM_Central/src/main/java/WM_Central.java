@@ -64,6 +64,13 @@ public class WM_Central {
             return;
         }
 
+        // Procesamos las alertas meteorologicas pendientes sin bloquear
+        // el servidor principal ni los consumidores Kafka.
+        Thread coordinadorClima = new Thread(new CoordinadorClima(kafka), "Coordinador-clima");
+
+        coordinadorClima.setDaemon(true);
+        coordinadorClima.start();
+
         try (ServerSocket servidor = new ServerSocket(puerto)) {
 
         System.out.println("Servidor iniciado correctamente.");
