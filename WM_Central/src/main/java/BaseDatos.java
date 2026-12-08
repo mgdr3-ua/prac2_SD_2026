@@ -256,10 +256,31 @@ public class BaseDatos {
     }
 
     public static boolean activarEstacion(String id) throws SQLException {
-        String sql = "UPDATE estaciones SET bloqueada=0, "
-                + "estado=CASE WHEN estado='FUERA_SERVICIO' THEN 'DISPONIBLE' ELSE estado END "
-                + "WHERE id=? AND bloqueada=1 AND estado='FUERA_SERVICIO'";
-        try (Connection con = conectar(); PreparedStatement ps = con.prepareStatement(sql)) {
+
+        // Solo retiramos el bloqueo administrativo si no existe
+        // una alerta meteorologica activa para esta estacion.
+        String sql = """
+            UPDATE estaciones
+            SET bloqueada = 0,
+                estado = CASE
+                    WHEN estado = 'FUERA_SERVICIO'
+                    THEN 'DISPONIBLE'
+                    ELSE estado
+                END
+            WHERE id = ?
+            AND bloqueada = 1
+            AND estado = 'FUERA_SERVICIO'
+            AND NOT EXISTS (
+                SELECT 1
+                FROM clima_ws
+                WHERE clima_ws.estacion = estaciones.id
+                    AND clima_ws.alerta = 1
+            )
+            """;
+
+        try (Connection con = conectar();
+            PreparedStatement ps = con.prepareStatement(sql)) {
+
             ps.setString(1, id);
             return ps.executeUpdate() > 0;
         }
@@ -408,5 +429,32 @@ public class BaseDatos {
         }
 
         return null;
+    }
+
+    // Restauramos una estacion cuando desaparece su alerta meteorologica.
+    // No eliminamos bloqueos administrativos ni modificamos averias.
+    public static boolean restaurarTrasClima(String idEstacion)
+            throws SQLException {
+
+        String sql = """
+            UPDATE estaciones
+            SET estado = 'DISPONIBLE'
+            WHERE id = ?
+              AND estado = 'FUERA_SERVICIO'
+              AND bloqueada = 0
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM clima_ws
+                  WHERE clima_ws.estacion = estaciones.id
+                    AND clima_ws.alerta = 1
+              )
+            """;
+
+        try (Connection conexion = conectar();
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+
+            sentencia.setString(1, idEstacion);
+            return sentencia.executeUpdate() > 0;
+        }
     }
 }
