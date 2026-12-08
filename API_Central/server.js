@@ -1,5 +1,6 @@
 
 const express = require("express");
+const { consultar } = require("./db");
 
 // Creamos la aplicacion que atendera las peticiones REST.
 const app = express();
@@ -21,6 +22,72 @@ app.get("/api/health", (req, res) => {
         servicio: "API_Central",
         estado: "OK"
     });
+
+});
+
+// Consultamos las estaciones registradas y su estado.
+app.get("/api/estaciones", (req, res) => {
+
+    try {
+        const estaciones = consultar(`
+            SELECT id, ubicacion, estado, bloqueada
+            FROM estaciones
+            ORDER BY id
+        `);
+
+        res.status(200).json(estaciones);
+
+    } catch (error) {
+        console.error("Error al consultar estaciones:", error.message);
+
+        res.status(503).json({
+            error: "No se pueden consultar las estaciones"
+        });
+    }
+
+});
+
+// Consultamos los operarios registrados en Central.
+app.get("/api/operarios", (req, res) => {
+
+    try {
+        const operarios = consultar(`
+            SELECT id
+            FROM operarios
+            ORDER BY id
+        `);
+
+        res.status(200).json(operarios);
+
+    } catch (error) {
+        console.error("Error al consultar operarios:", error.message);
+
+        res.status(503).json({
+            error: "No se pueden consultar los operarios"
+        });
+    }
+
+});
+
+// Consultamos los riegos que estan actualmente registrados.
+app.get("/api/riegos", (req, res) => {
+
+    try {
+        const riegos = consultar(`
+            SELECT estacion, operario, caudal, volumen, segundos
+            FROM riegos_actuales
+            ORDER BY estacion
+        `);
+
+        res.status(200).json(riegos);
+
+    } catch (error) {
+        console.error("Error al consultar riegos:", error.message);
+
+        res.status(503).json({
+            error: "No se pueden consultar los riegos"
+        });
+    }
 
 });
 
