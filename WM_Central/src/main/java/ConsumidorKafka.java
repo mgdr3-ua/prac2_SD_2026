@@ -136,6 +136,22 @@ public class ConsumidorKafka extends Thread {
                         // Consultamos el estado real de la estacion.
                         String estado = BaseDatos.obtenerEstadoEstacion(idEstacion);
 
+                        // Rechazamos nuevos riegos si existe una alerta climatica.
+                        // El riego que ya este en marcha podra finalizar normalmente.
+                        if (BaseDatos.tieneAlertaClimatica(idEstacion)) {
+
+                            String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#BLOQUEADA";
+
+                            productor.notificarOperario(idOperario, respuesta);
+
+                            Auditoria.registrar(idOperario, null, "RIEGO_RECHAZADO_CLIMA",
+                                    "RECHAZADO", "Solicitud " + idSolicitud + ", estacion " + idEstacion + ": alerta meteorologica activa");
+
+                            System.out.println("Riego rechazado en " + idEstacion + " por alerta meteorologica.");
+
+                            continue;
+                        }
+
                         if (!"DISPONIBLE".equals(estado)) {
 
                             String motivo;

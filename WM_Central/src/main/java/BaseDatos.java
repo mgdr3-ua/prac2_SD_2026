@@ -272,6 +272,28 @@ public class BaseDatos {
         return sb.length() == 0 ? "NINGUNA" : sb.toString();
     }
 
+    // Consultamos si la estacion tiene una alerta meteorologica activa.
+    public static boolean tieneAlertaClimatica(String idEstacion)
+            throws SQLException {
+
+        String sql = """
+            SELECT 1
+            FROM clima_ws
+            WHERE estacion = ?
+              AND alerta = 1
+            """;
+
+        try (Connection conexion = conectar();
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+
+            sentencia.setString(1, idEstacion);
+
+            try (ResultSet resultado = sentencia.executeQuery()) {
+                return resultado.next();
+            }
+        }
+    }
+
     // Comprueba si una estación está disponible para iniciar un riego.
     public static boolean estacionDisponible(String id) throws SQLException {
 
