@@ -61,9 +61,10 @@ public class BaseDatos {
             }
             if (!tieneBloqueada) {
                 sentencia.executeUpdate("ALTER TABLE estaciones ADD COLUMN bloqueada INTEGER NOT NULL DEFAULT 0");
+                // Conservar bloqueos previos cuando se migra una base de datos antigua.
+                sentencia.executeUpdate("UPDATE estaciones SET bloqueada=1 WHERE estado='FUERA_SERVICIO'");
             }
-            // Conservar bloqueos previos cuando se migra una base de datos antigua.
-            sentencia.executeUpdate("UPDATE estaciones SET bloqueada=1 WHERE estado='FUERA_SERVICIO'");
+            
             // Así conservamos las estaciones registradas anteriormente.
             int estacionesActualizadas = sentencia.executeUpdate(
                 "UPDATE estaciones SET estado = 'DISPONIBLE' WHERE estado = 'ACTIVA'"
@@ -199,8 +200,24 @@ public class BaseDatos {
         switch (estado) {
             case "FUGA" -> sql = "UPDATE estaciones SET estado='FUGA' WHERE id=?";
             case "DESCONECTADA" -> sql = "UPDATE estaciones SET estado='DESCONECTADA' WHERE id=?";
-            case "DISPONIBLE" -> sql = "UPDATE estaciones SET estado=CASE WHEN bloqueada=1 THEN 'FUERA_SERVICIO' "
-                    + "ELSE 'DISPONIBLE' END WHERE id=? AND estado='DESCONECTADA'";
+            
+            case "DISPONIBLE" -> sql = """
+                UPDATE estaciones
+                SET estado = CASE
+                    WHEN bloqueada = 1
+                        OR EXISTS (
+                            SELECT 1
+                            FROM clima_ws
+                            WHERE clima_ws.estacion = estaciones.id
+                            AND clima_ws.alerta = 1
+                        )
+                    THEN 'FUERA_SERVICIO'
+                    ELSE 'DISPONIBLE'
+                END
+                WHERE id = ?
+                AND estado = 'DESCONECTADA'
+                """;
+
             default -> sql = "UPDATE estaciones SET estado=? WHERE id=? AND estado!='FUGA'";
         }
         try (Connection con = conectar(); PreparedStatement ps = con.prepareStatement(sql)) {

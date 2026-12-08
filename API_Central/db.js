@@ -11,7 +11,8 @@ const rutaBD = process.env.DB_PATH ||
 function consultar(sql) {
 
     const db = new DatabaseSync(rutaBD, {
-        readOnly: true
+        readOnly: true,
+        timeout: 5000
     });
 
     try {
