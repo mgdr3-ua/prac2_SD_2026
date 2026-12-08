@@ -78,6 +78,8 @@ services:
     environment:
       PORT: "8080"
       DB_PATH: /data/wm_central.db
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:-}
+      CENTRAL_ALERT_URL: http://central:8091/api/alertas
 
     # Durante las pruebas solo accedemos desde nuestro ordenador.
     ports:

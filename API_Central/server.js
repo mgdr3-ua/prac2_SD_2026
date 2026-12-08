@@ -1,6 +1,7 @@
 
 const express = require("express");
 const { consultar } = require("./db");
+const { timingSafeEqual } = require("node:crypto");
 
 // Creamos la aplicacion que atendera las peticiones REST.
 const app = express();
@@ -14,6 +15,61 @@ app.disable("x-powered-by");
 
 // Permitimos recibir peticiones con datos en formato JSON.
 app.use(express.json({ limit: "16kb" }));
+
+const tokenMeteorologico = process.env.WM_WEATHER_API_TOKEN || "";
+
+const urlCentral = process.env.CENTRAL_ALERT_URL ||
+    "http://central:8091/api/alertas";
+
+// Comprobamos la credencial utilizada por WM_W.
+function tokenValido(authorization) {
+
+    if (!tokenMeteorologico || !authorization?.startsWith("Bearer ")) {
+        return false;
+    }
+
+    const recibido = Buffer.from(authorization.slice(7));
+    const esperado = Buffer.from(tokenMeteorologico);
+
+    return recibido.length === esperado.length &&
+        timingSafeEqual(recibido, esperado);
+}
+
+// Comprobamos que la informacion meteorologica sea coherente.
+function validarAlerta(datos) {
+
+    if (!datos || typeof datos !== "object" || Array.isArray(datos)) {
+        return false;
+    }
+
+    const { ciudad, temperatura, lluvia, alerta, motivo } = datos;
+
+    if (typeof ciudad !== "string" ||
+        ciudad.trim().length === 0 ||
+        ciudad.length > 100) {
+        return false;
+    }
+
+    if (typeof temperatura !== "number" ||
+        !Number.isFinite(temperatura)) {
+        return false;
+    }
+
+    if (typeof lluvia !== "boolean" ||
+        typeof alerta !== "boolean") {
+        return false;
+    }
+
+    if (motivo !== undefined &&
+        (typeof motivo !== "string" || motivo.length > 300)) {
+        return false;
+    }
+
+    // Hay alerta si llueve o la temperatura es inferior a 0 grados.
+    const condicionesAdversas = lluvia || temperatura < 0;
+
+    return alerta === condicionesAdversas;
+}
 
 // Endpoint para comprobar que API_Central funciona correctamente.
 app.get("/api/health", (req, res) => {
@@ -89,6 +145,86 @@ app.get("/api/riegos", (req, res) => {
         });
     }
 
+});
+
+
+// Recibimos las alertas meteorologicas de WM_W.
+app.put("/api/estaciones/:id/alerta-clima", async (req, res) => {
+
+    // La comunicacion requiere una credencial compartida.
+    if (!tokenMeteorologico) {
+        return res.status(503).json({
+            error: "Servicio meteorologico sin configurar"
+        });
+    }
+
+    if (!tokenValido(req.headers.authorization)) {
+        return res.status(401).json({
+            error: "No autorizado"
+        });
+    }
+
+    const estacion = req.params.id;
+
+    // Comprobamos el identificador de la estacion.
+    if (!/^[A-Za-z0-9_-]{1,48}$/.test(estacion)) {
+        return res.status(400).json({
+            error: "Identificador de estacion invalido"
+        });
+    }
+
+    // Comprobamos los datos recibidos.
+    if (!validarAlerta(req.body)) {
+        return res.status(400).json({
+            error: "Datos meteorologicos invalidos"
+        });
+    }
+
+    try {
+        // Reenviamos la alerta al componente Java de Central.
+        const respuesta = await fetch(urlCentral, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${tokenMeteorologico}`
+            },
+            body: JSON.stringify({
+                estacion,
+                ...req.body
+            }),
+            signal: AbortSignal.timeout(3000)
+        });
+
+        const contenido = await respuesta.text();
+
+        // No confirmamos una alerta si Central la ha rechazado.
+        if (!respuesta.ok) {
+            console.error(
+                "Central rechazo la alerta. HTTP:",
+                respuesta.status
+            );
+
+            return res.status(502).json({
+                error: "Central no ha aceptado la alerta"
+            });
+        }
+
+        // La confirmacion solo se devuelve tras recibir respuesta de Central.
+        return res.status(200).json({
+            estacion,
+            resultado: "ACEPTADA_POR_CENTRAL"
+        });
+
+    } catch (error) {
+        console.error(
+            "No se pudo comunicar la alerta a Central:",
+            error.message
+        );
+
+        return res.status(502).json({
+            error: "No se pudo comunicar con Central"
+        });
+    }
 });
 
 // Si el cliente solicita una ruta que no existe, devolvemos un error.
