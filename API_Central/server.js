@@ -189,8 +189,12 @@ app.put("/api/estaciones/:id/alerta-clima", async (req, res) => {
                 "Authorization": `Bearer ${tokenMeteorologico}`
             },
             body: JSON.stringify({
-                estacion,
-                ...req.body
+                ciudad: req.body.ciudad,
+                temperatura: req.body.temperatura,
+                lluvia: req.body.lluvia,
+                alerta: req.body.alerta,
+                motivo: req.body.motivo || "",
+                estacion: estacion
             }),
             signal: AbortSignal.timeout(3000)
         });
@@ -212,7 +216,7 @@ app.put("/api/estaciones/:id/alerta-clima", async (req, res) => {
         // La confirmacion solo se devuelve tras recibir respuesta de Central.
         return res.status(200).json({
             estacion,
-            resultado: "ACEPTADA_POR_CENTRAL"
+            resultado: "REGISTRADA_PENDIENTE"
         });
 
     } catch (error) {

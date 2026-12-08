@@ -42,6 +42,8 @@ public class WM_Central {
             BaseDatos.crearTablaRiegos();
             // Release 2: crear la tabla de auditoría.
             Auditoria.crearTabla();
+            // Preparamos el registro persistente de alertas meteorologicas.
+            ReceptorAlertasClima.crearTabla();
             BaseDatos.desconectarEstaciones(); // Al reiniciar CENTRAL, las estaciones todavía no están conectadas.
             
             System.out.println("Base de datos SQLite inicializada correctamente.");
@@ -51,6 +53,14 @@ public class WM_Central {
             System.err.println("Error al inicializar SQLite: " + e.getMessage());
 
             // Detenemos el programa para evitar trabajar sin base de datos.
+            return;
+        }
+
+        // Iniciamos el receptor REST interno antes de atender estaciones.
+        try {
+            ReceptorAlertasClima.iniciar();
+        } catch (Exception error) {
+            System.err.println( "No se pudo iniciar el receptor meteorologico: " + error.getMessage());
             return;
         }
 
