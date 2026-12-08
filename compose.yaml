@@ -63,6 +63,35 @@ services:
     command: ["WM_Central", "6000", "broker:29092"]
     restart: unless-stopped
 
+
+  # Servicio REST para consultar los datos de Central.
+  api-central:
+    build:
+      context: ./API_Central
+      dockerfile: Dockerfile
+
+    image: wm-api-central:local
+
+    restart: unless-stopped
+
+    # Indicamos la ruta de SQLite dentro del contenedor.
+    environment:
+      PORT: "8080"
+      DB_PATH: /data/wm_central.db
+
+    # Durante las pruebas solo accedemos desde nuestro ordenador.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    # Compartimos los datos persistentes de Central.
+    volumes:
+      - central_data:/data
+
+    # Central debe estar iniciada antes que la API.
+    depends_on:
+      central:
+        condition: service_started
+
   panel:
     image: wm-central:local
     depends_on:
