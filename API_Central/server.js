@@ -231,6 +231,131 @@ app.put("/api/estaciones/:id/alerta-clima", async (req, res) => {
     }
 });
 
+
+/*
+ * Adaptamos las alertas enviadas por WM_W al formato
+ * meteorologico que ya utiliza nuestra Central.
+ */
+app.post("/api/weather/alerts", async (req, res) => {
+
+    // Utilizamos la misma credencial que ya protege
+    // el endpoint meteorologico de API_Central.
+    if (!tokenMeteorologico) {
+        return res.status(503).json({
+            error: "Servicio meteorologico sin configurar"
+        });
+    }
+
+    const claveRecibida = req.get("X-WM-Weather-Key");
+
+    if (!claveRecibida || !tokenValido("Bearer " + claveRecibida)) {
+
+        return res.status(401).json({
+            error: "No autorizado"
+        });
+    }
+
+    const datos = req.body;
+
+    if (!datos || typeof datos !== "object" || Array.isArray(datos)) {
+
+        return res.status(400).json({
+            error: "Datos meteorologicos invalidos"
+        });
+    }
+
+    const {
+        stationId,
+        city,
+        temperatureC,
+        alert,
+        condition,
+        reason,
+        timestamp
+    } = datos;
+
+    // Comprobamos los campos que envia WeatherOffice.
+    if (typeof stationId !== "string" ||
+        !/^[A-Za-z0-9_-]{1,48}$/.test(stationId) ||
+        typeof city !== "string" ||
+        city.trim().length === 0 ||
+        city.length > 100 ||
+        typeof temperatureC !== "number" ||
+        !Number.isFinite(temperatureC) ||
+        typeof alert !== "boolean" ||
+        typeof condition !== "string" ||
+        condition.length > 100 ||
+        !["HELADA", "PRECIPITACION", "NORMAL"].includes(reason) ||
+        typeof timestamp !== "string" ||
+        !Number.isFinite(Date.parse(timestamp))) {
+
+        return res.status(400).json({
+            error: "Datos meteorologicos invalidos"
+        });
+    }
+
+    // Comprobamos la coherencia entre motivo y alerta.
+    const motivoEsperado = temperatureC < 0
+        ? "HELADA"
+        : alert ? "PRECIPITACION" : "NORMAL";
+
+    if (reason !== motivoEsperado) {
+        return res.status(400).json({
+            error: "Motivo meteorologico incoherente"
+        });
+    }
+
+    // El motivo PRECIPITACION indica condiciones de lluvia o nieve.
+    // Si hay helada, la temperatura ya justifica la alerta.
+    const lluvia = reason === "PRECIPITACION";
+
+    // Traducimos los campos al contrato que entiende WM_Central.
+    const alertaCentral = {
+        estacion: stationId,
+        ciudad: city,
+        temperatura: temperatureC,
+        lluvia: lluvia,
+        alerta: alert,
+        motivo: reason
+    };
+
+    try {
+        const respuesta = await fetch(urlCentral, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${tokenMeteorologico}`
+            },
+            body: JSON.stringify(alertaCentral),
+            signal: AbortSignal.timeout(3000)
+        });
+
+        if (!respuesta.ok) {
+            console.error("Central rechazo la alerta de WM_W:", respuesta.status);
+
+            return res.status(502).json({
+                error: "Central no ha aceptado la alerta"
+            });
+        }
+
+        // HTTP 202: Central ha registrado el cambio.
+        // La aplicacion sobre Engine puede ser posterior.
+        return res.status(202).json({
+            accepted: true,
+            stationId: stationId,
+            resultado: "REGISTRADA_PENDIENTE"
+        });
+
+    } catch (error) {
+        console.error("No se pudo reenviar la alerta de WM_W:", error.message);
+
+        return res.status(502).json({
+            error: "No se pudo comunicar con Central"
+        });
+    }
+});
+
+
 // Si el cliente solicita una ruta que no existe, devolvemos un error.
 app.use((req, res) => {
 
