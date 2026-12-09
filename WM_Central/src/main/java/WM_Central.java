@@ -44,6 +44,8 @@ public class WM_Central {
             Auditoria.crearTabla();
             // Preparamos el registro persistente de alertas meteorologicas.
             ReceptorAlertasClima.crearTabla();
+            // Preparamos las claves de cifrado individuales de las estaciones.
+            ClavesEstaciones.crearTabla();
             BaseDatos.desconectarEstaciones(); // Al reiniciar CENTRAL, las estaciones todavía no están conectadas.
             
             System.out.println("Base de datos SQLite inicializada correctamente.");
