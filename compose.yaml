@@ -57,8 +57,12 @@ services:
     environment:
       WM_OPERARIOS: OP-01,OP-02,ADMIN
       WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:-}
+      WM_REGISTRY_URL: ${WM_REGISTRY_URL:-https://registry:8443}
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:-}
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
     volumes:
       - central_data:/data
+      - registry_certs:/certs:ro
     stdin_open: true
     tty: true
     command: ["WM_Central", "6000", "broker:29092"]
@@ -179,3 +183,4 @@ services:
 volumes:
   central_data:
   kafka_data:
+  registry_certs:
