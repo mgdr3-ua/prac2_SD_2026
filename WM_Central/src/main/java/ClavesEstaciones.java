@@ -177,4 +177,34 @@ public final class ClavesEstaciones {
             return sentencia.executeUpdate() > 0;
         }
     }
+
+
+    // Consultamos el estado de la clave sin recuperar su valor secreto.
+    public static String consultarEstado(String estacion)
+            throws SQLException {
+
+        String sql = """
+            SELECT revocada
+            FROM claves_ws
+            WHERE estacion = ?
+            """;
+
+        try (Connection conexion = BaseDatos.conectar();
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+
+            sentencia.setString(1, estacion);
+
+            try (ResultSet resultado = sentencia.executeQuery()) {
+
+                if (!resultado.next()) {
+                    return "SIN_CLAVE";
+                }
+
+                return resultado.getInt("revocada") == 1
+                        ? "REVOCADA"
+                        : "VIGENTE";
+            }
+        }
+    }
+
 }
