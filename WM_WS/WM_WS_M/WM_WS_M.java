@@ -110,7 +110,19 @@ public class WM_WS_M {
         idEstacion = args[3];
         String ubicacion = args.length == 5 ? args[4] : "River Park";
 
-        // La estación debe registrarse correctamente antes de iniciar la supervisión.
+        // Release 2: alta previa segura en Registry. En entornos Release 1, se conserva
+        // el registro heredado, pero NO cumple por si solo autenticacion de Release 2.
+        if (RegistryClient.enabled()) {
+            try { RegistryClient.ensureRegistered(idEstacion, ubicacion); }
+            catch (Exception e) {
+                System.err.println("WM_Registry no responde o ha rechazado el registro: " + e.getMessage());
+                System.err.println("No se iniciara el Monitor sin credenciales validas.");
+                return;
+            }
+        }
+
+        // La autenticacion Central <-> WS y el intercambio de claves cifradas
+        // corresponden a la integracion Release 2 con el modulo de seguridad.
         if (!notificarCentral("REGISTRO#" + idEstacion + "#" + ubicacion)) {
             System.err.println("No se ha podido registrar la estación " + idEstacion + ". El Monitor no se iniciará.");
             return;
