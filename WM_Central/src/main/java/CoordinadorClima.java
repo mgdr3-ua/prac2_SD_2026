@@ -150,8 +150,14 @@ public class CoordinadorClima implements Runnable {
             SELECT 1
             FROM estaciones
             WHERE id = ?
-              AND estado = 'FUERA_SERVICIO'
-              AND bloqueada = 0
+            AND estado = 'FUERA_SERVICIO'
+            AND bloqueada = 0
+            AND NOT EXISTS (
+                SELECT 1
+                FROM bloqueos_seguridad
+                WHERE bloqueos_seguridad.estacion = estaciones.id
+                    AND bloqueos_seguridad.bloqueada = 1
+            )
             """;
 
         try (Connection conexion = BaseDatos.conectar();

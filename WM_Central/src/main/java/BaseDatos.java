@@ -204,13 +204,18 @@ public class BaseDatos {
             case "DISPONIBLE" -> sql = """
                 UPDATE estaciones
                 SET estado = CASE
-                    WHEN bloqueada = 1
-                        OR EXISTS (
-                            SELECT 1
-                            FROM clima_ws
-                            WHERE clima_ws.estacion = estaciones.id
-                            AND clima_ws.alerta = 1
-                        )
+                WHEN bloqueada = 1
+                    OR EXISTS (
+                        SELECT 1
+                        FROM clima_ws
+                        WHERE clima_ws.estacion = estaciones.id
+                        AND clima_ws.alerta = 1
+                    ) OR EXISTS (
+                        SELECT 1
+                        FROM bloqueos_seguridad
+                        WHERE bloqueos_seguridad.estacion = estaciones.id
+                        AND bloqueos_seguridad.bloqueada = 1
+                    )
                     THEN 'FUERA_SERVICIO'
                     ELSE 'DISPONIBLE'
                 END
@@ -275,6 +280,11 @@ public class BaseDatos {
                 FROM clima_ws
                 WHERE clima_ws.estacion = estaciones.id
                     AND clima_ws.alerta = 1
+            ) AND NOT EXISTS (
+                SELECT 1
+                FROM bloqueos_seguridad
+                WHERE bloqueos_seguridad.estacion = estaciones.id
+                AND bloqueos_seguridad.bloqueada = 1
             )
             """;
 
@@ -447,7 +457,12 @@ public class BaseDatos {
                   FROM clima_ws
                   WHERE clima_ws.estacion = estaciones.id
                     AND clima_ws.alerta = 1
-              )
+              ) AND NOT EXISTS (
+                  SELECT 1
+                  FROM bloqueos_seguridad
+                  WHERE bloqueos_seguridad.estacion = estaciones.id
+                  AND bloqueos_seguridad.bloqueada = 1
+                )
             """;
 
         try (Connection conexion = conectar();
