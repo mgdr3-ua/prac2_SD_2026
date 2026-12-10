@@ -132,6 +132,40 @@ function registrarPanel(app) {
                 </tr>
             `).join("");
 
+
+            // Consultamos los operarios registrados.
+            const operarios = db.prepare(`
+                SELECT id
+                FROM operarios
+                ORDER BY id
+            `).all();
+
+            // Consultamos los riegos que estan en curso.
+            const riegosActivos = db.prepare(`
+                SELECT estacion, operario, caudal, volumen, segundos
+                FROM riegos_actuales
+                ORDER BY estacion
+            `).all();
+
+            // Construimos las filas de la tabla de operarios.
+            const filasOperarios = operarios.map(op => `
+                <tr>
+                    <td>${escapar(op.id)}</td>
+                    <td>Registrado</td>
+                </tr>
+            `).join("");
+
+            // Construimos las filas de los riegos activos.
+            const filasRiegos = riegosActivos.map(riego => `
+                <tr>
+                    <td>${escapar(riego.estacion)}</td>
+                    <td>${escapar(riego.operario)}</td>
+                    <td>${escapar(riego.caudal)} L/min</td>
+                    <td>${escapar(riego.volumen)} L</td>
+                    <td>${escapar(riego.segundos)} s</td>
+                </tr>
+            `).join("");
+
             const total = estaciones.length;
             const disponibles = estaciones.filter(e => e.estado === "DISPONIBLE").length;
             const regando = estaciones.filter(e => e.estado === "REGANDO").length;
@@ -357,6 +391,58 @@ function registrarPanel(app) {
     <h2>Estado de las estaciones</h2>
     <section class="estaciones">
         ${tarjetas || "<p>No hay estaciones registradas.</p>"}
+    </section>
+    <section class="auditoria">
+        <h2>Riegos en curso</h2>
+        <p class="descripcion">
+            Caudal, volumen acumulado y operario de cada riego activo.
+        </p>
+
+        <div class="tabla-contenedor">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Estación</th>
+                        <th>Operario</th>
+                        <th>Caudal</th>
+                        <th>Volumen acumulado</th>
+                        <th>Duración</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filasRiegos || `
+                        <tr>
+                            <td colspan="5">No hay riegos activos.</td>
+                        </tr>
+                    `}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="auditoria">
+        <h2>Operarios registrados</h2>
+        <p class="descripcion">
+            Operarios registrados en la base de datos de Central.
+        </p>
+
+        <div class="tabla-contenedor">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Identificador</th>
+                        <th>Estado en Central</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filasOperarios || `
+                        <tr>
+                            <td colspan="2">No hay operarios registrados.</td>
+                        </tr>
+                    `}
+                </tbody>
+            </table>
+        </div>
     </section>
     <section class="auditoria">
         <h2>Historial de auditoría</h2>
