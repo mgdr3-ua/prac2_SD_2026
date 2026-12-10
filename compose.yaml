@@ -86,6 +86,8 @@ services:
       WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:-}
       API_PANEL_TOKEN: ${API_PANEL_TOKEN:-}
       CENTRAL_ALERT_URL: http://central:8091/api/alertas
+      PANEL_USER: ${PANEL_USER:-}
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-}
 
     # Durante las pruebas solo accedemos desde nuestro ordenador.
     ports:

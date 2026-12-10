@@ -2,6 +2,7 @@
 const express = require("express");
 const { consultar } = require("./db");
 const { timingSafeEqual } = require("node:crypto");
+const { registrarPanel } = require("./panel");
 
 // Creamos la aplicacion que atendera las peticiones REST.
 const app = express();
@@ -15,6 +16,9 @@ app.disable("x-powered-by");
 
 // Permitimos recibir peticiones con datos en formato JSON.
 app.use(express.json({ limit: "16kb" }));
+
+// Registramos las rutas del Front web
+registrarPanel(app);
 
 const tokenMeteorologico = process.env.WM_WEATHER_API_TOKEN || "";
 

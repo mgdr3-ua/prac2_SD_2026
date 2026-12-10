@@ -13,6 +13,7 @@ RUN npm ci --omit=dev
 
 # Copiamos los archivos de nuestra API REST.
 COPY server.js db.js ./
+COPY panel.js ./
 
 # Configuramos el puerto y la ruta de SQLite.
 ENV PORT=8080
