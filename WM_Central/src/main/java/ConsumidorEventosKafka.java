@@ -76,6 +76,32 @@ public class ConsumidorEventosKafka extends Thread {
                             }
                             productor.notificarOperario(op, "FINALIZADA#" + sol + "#" + op
                                     + "#" + est + "#" + motivo + "#" + c[5] + "#" + c[6]);
+                            
+                            // Registramos los datos definitivos recibidos del Engine
+                            // antes de eliminar la solicitud y el riego activos.
+                            try {
+                                long duracion = Long.parseLong(c[5].trim());
+                                double volumen = Double.parseDouble(c[6].trim());
+
+                                boolean guardado = HistorialRiegos.registrar(
+                                        sol,
+                                        est,
+                                        op,
+                                        motivo,
+                                        duracion,
+                                        volumen
+                                );
+
+                                if (guardado) {
+                                    System.out.println("Historial registrado para la solicitud " + sol);
+                                } else {
+                                    System.out.println("La solicitud " + sol + " ya figura en el historial.");
+                                }
+
+                            } catch (IllegalArgumentException | java.sql.SQLException e) {
+                                System.err.println("No se pudo registrar el historial de " + sol + ": " + e.getMessage());
+                            }
+
                             SolicitudesActivas.eliminar(sol);
                             BaseDatos.eliminarDatosRiego(est);
                             System.out.println("La Central ha registrado la finalización de la solicitud " + sol + " del operario " + op + " para la estación " + est + ". Motivo: " + TextoConsola.motivo(motivo) + ".");

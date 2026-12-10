@@ -47,6 +47,7 @@ public class WM_Central {
             // Preparamos las claves de cifrado individuales de las estaciones.
             ClavesEstaciones.crearTabla();
             BloqueosSeguridad.crearTabla();
+            HistorialRiegos.crearTabla();
             BaseDatos.desconectarEstaciones(); // Al reiniciar CENTRAL, las estaciones todavía no están conectadas.
             
             System.out.println("Base de datos SQLite inicializada correctamente.");

@@ -132,7 +132,6 @@ function registrarPanel(app) {
                 </tr>
             `).join("");
 
-
             // Consultamos los operarios registrados.
             const operarios = db.prepare(`
                 SELECT id
@@ -163,6 +162,34 @@ function registrarPanel(app) {
                     <td>${escapar(riego.caudal)} L/min</td>
                     <td>${escapar(riego.volumen)} L</td>
                     <td>${escapar(riego.segundos)} s</td>
+                </tr>
+            `).join("");
+
+
+            // Consultamos los ultimos 20 riegos finalizados.
+            const historialRiegos = db.prepare(`
+                SELECT
+                    solicitud,
+                    estacion,
+                    operario,
+                    motivo,
+                    duracion_segundos,
+                    volumen_litros,
+                    fecha_fin_utc
+                FROM historial_riegos
+                ORDER BY fecha_fin_utc DESC, solicitud DESC
+                LIMIT 20
+            `).all();
+
+            const filasHistorialRiegos = historialRiegos.map(riego => `
+                <tr>
+                    <td>${escapar(riego.fecha_fin_utc)}</td>
+                    <td>${escapar(riego.solicitud)}</td>
+                    <td>${escapar(riego.estacion)}</td>
+                    <td>${escapar(riego.operario)}</td>
+                    <td>${escapar(riego.motivo)}</td>
+                    <td>${escapar(riego.duracion_segundos)} s</td>
+                    <td>${escapar(riego.volumen_litros)} L</td>
                 </tr>
             `).join("");
 
@@ -419,7 +446,38 @@ function registrarPanel(app) {
             </table>
         </div>
     </section>
+    
+    <section class="auditoria">
+        <h2>Historial de riegos finalizados</h2>
+        <p class="descripcion">
+            Últimos 20 riegos terminados registrados por Central.
+        </p>
 
+        <div class="tabla-contenedor">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fecha (UTC)</th>
+                        <th>Solicitud</th>
+                        <th>Estación</th>
+                        <th>Operario</th>
+                        <th>Motivo</th>
+                        <th>Duración</th>
+                        <th>Volumen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filasHistorialRiegos || `
+                        <tr>
+                            <td colspan="7">
+                                No hay riegos finalizados registrados.
+                            </td>
+                        </tr>
+                    `}
+                </tbody>
+            </table>
+        </div>
+    </section>
     <section class="auditoria">
         <h2>Operarios registrados</h2>
         <p class="descripcion">
