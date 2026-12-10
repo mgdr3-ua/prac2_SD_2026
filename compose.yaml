@@ -63,6 +63,50 @@ services:
     command: ["WM_Central", "6000", "broker:29092"]
     restart: unless-stopped
 
+  # Release 2: habilitar con --profile release2 (no altera las pruebas de Release 1).
+  registry:
+    image: wm-registry:release2
+    profiles: ["release2"]
+    build:
+      context: ./WM_Registry
+    ports:
+      - "8443:8443"
+    environment:
+      WM_REGISTRY_KEYSTORE: /tls/registry.p12
+      WM_REGISTRY_KEYSTORE_PASSWORD: ${WM_REGISTRY_KEYSTORE_PASSWORD:-}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:-}
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:-}
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+      WM_REGISTRY_CERT_SANS: ${WM_REGISTRY_CERT_SANS:-dns:localhost,dns:registry,ip:127.0.0.1}
+      WM_REGISTRY_DATA: /data/registry.properties
+    volumes:
+      - registry_data:/data
+      - registry_tls:/tls
+      - registry_certs:/certs
+    restart: unless-stopped
+
+  weather:
+    image: wm-weather:release2
+    profiles: ["release2"]
+    build:
+      context: ./WM_W
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+      WM_WEATHER_STATIONS: ${WM_WEATHER_STATIONS:-WS-01=Alicante,ES;WS-02=Elche,ES}
+      WM_WEATHER_API_URL: ${WM_WEATHER_API_URL:-https://api.openweathermap.org/data/2.5/weather}
+      WM_WEATHER_CENTRAL_URL: ${WM_WEATHER_CENTRAL_URL:-http://central:8081/api/weather/alerts}
+      WM_WEATHER_CENTRAL_KEY: ${WM_WEATHER_CENTRAL_KEY:-}
+      WM_WEATHER_ADMIN_KEY: ${WM_WEATHER_ADMIN_KEY:-}
+      WM_WEATHER_DATA: /data/stations.properties
+      WM_WEATHER_MENU: ${WM_WEATHER_MENU:-true}
+    volumes:
+      - weather_data:/data
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
   panel:
     image: wm-central:local
     depends_on:
@@ -81,6 +125,14 @@ services:
     depends_on:
       central:
         condition: service_started
+    environment:
+      WM_REGISTRY_URL: ${WM_REGISTRY_URL:-}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:-}
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+    volumes:
+      - registry_certs:/certs:ro
+      - monitor_ws01_data:/data
     ports:
       - "5001:5001"
     command: ["5001", "central", "6000", "WS-01", "River Park"]
@@ -105,6 +157,14 @@ services:
     depends_on:
       central:
         condition: service_started
+    environment:
+      WM_REGISTRY_URL: ${WM_REGISTRY_URL:-}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:-}
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+    volumes:
+      - registry_certs:/certs:ro
+      - monitor_ws02_data:/data
     ports:
       - "5002:5002"
     command: ["5002", "central", "6000", "WS-02", "Parque Sur"]
@@ -147,3 +207,9 @@ services:
 volumes:
   central_data:
   kafka_data:
+  registry_data:
+  registry_tls:
+  registry_certs:
+  weather_data:
+  monitor_ws01_data:
+  monitor_ws02_data:
