@@ -18,6 +18,40 @@ app.use(express.json({ limit: "16kb" }));
 
 const tokenMeteorologico = process.env.WM_WEATHER_API_TOKEN || "";
 
+
+const tokenPanel = process.env.API_PANEL_TOKEN || "";
+
+// Comprobamos la credencial utilizada por los servicios internos
+// para consultar informacion de monitorizacion.
+function autorizarPanel(req, res, next) {
+
+    if (!tokenPanel) {
+        return res.status(503).json({
+            error: "Acceso al panel sin configurar"
+        });
+    }
+
+    const autorizacion = req.get("Authorization") || "";
+
+    if (!autorizacion.startsWith("Bearer ")) {
+        return res.status(401).json({
+            error: "No autorizado"
+        });
+    }
+
+    const recibido = Buffer.from(autorizacion.slice(7));
+    const esperado = Buffer.from(tokenPanel);
+
+    if (recibido.length !== esperado.length || !timingSafeEqual(recibido, esperado)) {
+
+        return res.status(401).json({
+            error: "No autorizado"
+        });
+    }
+
+    next();
+}
+
 const urlCentral = process.env.CENTRAL_ALERT_URL ||
     "http://central:8091/api/alertas";
 
@@ -355,6 +389,97 @@ app.post("/api/weather/alerts", async (req, res) => {
     }
 });
 
+
+// Consultamos las alertas meteorologicas registradas en Central.
+app.get("/api/alertas", autorizarPanel, (req, res) => {
+
+    try {
+        const alertas = consultar(`
+            SELECT
+                estacion,
+                ciudad,
+                temperatura,
+                lluvia,
+                alerta,
+                motivo,
+                pendiente,
+                actualizado_utc
+            FROM clima_ws
+            ORDER BY estacion
+        `);
+
+        res.status(200).json(alertas);
+
+    } catch (error) {
+        console.error("Error al consultar alertas:", error.message);
+
+        res.status(503).json({
+            error: "No se pueden consultar las alertas"
+        });
+    }
+});
+
+// Consultamos los ultimos acontecimientos de auditoria.
+app.get("/api/auditoria", autorizarPanel, (req, res) => {
+
+    try {
+        const eventos = consultar(`
+            SELECT
+                id,
+                fecha_hora_utc,
+                actor,
+                ip_origen,
+                accion,
+                resultado,
+                descripcion
+            FROM auditoria
+            ORDER BY id DESC
+            LIMIT 50
+        `);
+
+        res.status(200).json(eventos);
+
+    } catch (error) {
+        console.error("Error al consultar auditoria:", error.message);
+
+        res.status(503).json({
+            error: "No se puede consultar la auditoria"
+        });
+    }
+});
+
+// Mostramos el estado de las claves sin recuperar su contenido.
+app.get("/api/seguridad/claves", autorizarPanel, (req, res) => {
+
+    try {
+        const estados = consultar(`
+            SELECT
+                e.id AS estacion,
+                CASE
+                    WHEN c.estacion IS NULL THEN 'SIN_CLAVE'
+                    WHEN c.revocada = 1 THEN 'REVOCADA'
+                    ELSE 'VIGENTE'
+                END AS estado_clave,
+                c.version AS version,
+                COALESCE(b.bloqueada, 0) AS bloqueo_seguridad
+            FROM estaciones e
+            LEFT JOIN claves_ws c
+                ON c.estacion = e.id
+            LEFT JOIN bloqueos_seguridad b
+                ON b.estacion = e.id
+            ORDER BY e.id
+        `);
+
+        res.status(200).json(estados);
+
+    } catch (error) {
+        console.error("Error al consultar estado de claves:", error.message);
+
+        res.status(503).json({
+            error: "No se puede consultar el estado de las claves"
+        });
+    }
+});
 
 // Si el cliente solicita una ruta que no existe, devolvemos un error.
 app.use((req, res) => {
