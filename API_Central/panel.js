@@ -105,6 +105,33 @@ function registrarPanel(app) {
                 ORDER BY e.id
             `).all();
 
+            
+            // Recuperamos los ultimos 20 eventos de auditoria.
+            // Solo consultamos los campos necesarios para el panel.
+            const eventosAuditoria = db.prepare(`
+                SELECT
+                    id,
+                    fecha_hora_utc,
+                    actor,
+                    accion,
+                    resultado,
+                    descripcion
+                FROM auditoria
+                ORDER BY id DESC
+                LIMIT 20
+            `).all();
+
+            // Escapamos los datos antes de introducirlos en HTML.
+            const filasAuditoria = eventosAuditoria.map(evento => `
+                <tr>
+                    <td>${escapar(evento.fecha_hora_utc)}</td>
+                    <td>${escapar(evento.actor)}</td>
+                    <td>${escapar(evento.accion)}</td>
+                    <td>${escapar(evento.resultado)}</td>
+                    <td>${escapar(evento.descripcion)}</td>
+                </tr>
+            `).join("");
+
             const total = estaciones.length;
             const disponibles = estaciones.filter(e => e.estado === "DISPONIBLE").length;
             const regando = estaciones.filter(e => e.estado === "REGANDO").length;
@@ -265,6 +292,51 @@ function registrarPanel(app) {
         color: #5b6779;
         font-size: 13px;
     }
+    
+    .auditoria {
+        margin-top: 32px;
+        background: white;
+        border-radius: 12px;
+        padding: 22px;
+        box-shadow: 0 3px 15px #10243d12;
+    }
+
+    .auditoria h2 {
+        margin-top: 0;
+    }
+
+    .descripcion {
+        color: #5b6779;
+        font-size: 14px;
+    }
+
+    .tabla-contenedor {
+        overflow-x: auto;
+        margin-top: 18px;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+
+    th, td {
+        padding: 12px;
+        text-align: left;
+        border-bottom: 1px solid #e4e9f0;
+        vertical-align: top;
+    }
+
+    th {
+        background: #edf2f8;
+        color: #243650;
+        font-weight: 700;
+    }
+
+    tbody tr:hover {
+        background: #f7f9fc;
+    }
     @keyframes pulso {
         50% { box-shadow: 0 0 0 4px #17865755; }
     }
@@ -285,6 +357,35 @@ function registrarPanel(app) {
     <h2>Estado de las estaciones</h2>
     <section class="estaciones">
         ${tarjetas || "<p>No hay estaciones registradas.</p>"}
+    </section>
+    <section class="auditoria">
+        <h2>Historial de auditoría</h2>
+        <p class="descripcion">
+            Últimos 20 acontecimientos registrados por Central.
+        </p>
+
+        <div class="tabla-contenedor">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fecha y hora (UTC)</th>
+                        <th>Actor</th>
+                        <th>Acción</th>
+                        <th>Resultado</th>
+                        <th>Descripción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filasAuditoria || `
+                        <tr>
+                            <td colspan="5">
+                                No hay eventos de auditoría registrados.
+                            </td>
+                        </tr>
+                    `}
+                </tbody>
+            </table>
+        </div>
     </section>
     <footer>
         Datos consultados en SQLite. Actualización cada 5 segundos.
