@@ -61,9 +61,10 @@ public class BaseDatos {
             }
             if (!tieneBloqueada) {
                 sentencia.executeUpdate("ALTER TABLE estaciones ADD COLUMN bloqueada INTEGER NOT NULL DEFAULT 0");
+                // Conservar bloqueos previos cuando se migra una base de datos antigua.
+                sentencia.executeUpdate("UPDATE estaciones SET bloqueada=1 WHERE estado='FUERA_SERVICIO'");
             }
-            // Conservar bloqueos previos cuando se migra una base de datos antigua.
-            sentencia.executeUpdate("UPDATE estaciones SET bloqueada=1 WHERE estado='FUERA_SERVICIO'");
+            
             // Así conservamos las estaciones registradas anteriormente.
             int estacionesActualizadas = sentencia.executeUpdate(
                 "UPDATE estaciones SET estado = 'DISPONIBLE' WHERE estado = 'ACTIVA'"
@@ -162,36 +163,65 @@ public class BaseDatos {
             );
         }
     }
-    // Guarda una estación en la base de datos SQLite.
-    // Si la estación ya existe, actualiza su ubicación.
+    
+    // Registra una estación o actualiza su ubicación.
+    // Una reconexión nunca debe eliminar restricciones existentes.
     public static void guardarEstacion(String id, String ubicacion) throws SQLException {
 
-        // Consulta SQL para insertar o actualizar una estación.
         String sql = """
             INSERT INTO estaciones (id, ubicacion, estado)
-            VALUES (?, ?, 'DISPONIBLE')
+            VALUES (
+                ?, ?,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM clima_ws
+                        WHERE estacion = ? AND alerta = 1
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM bloqueos_seguridad
+                        WHERE estacion = ? AND bloqueada = 1
+                    )
+                    THEN 'FUERA_SERVICIO'
+                    ELSE 'DISPONIBLE'
+                END
+            )
             ON CONFLICT(id) DO UPDATE SET
                 ubicacion = excluded.ubicacion,
-                estado = CASE WHEN estaciones.estado = 'DESCONECTADA' AND estaciones.bloqueada=0 THEN 'DISPONIBLE' WHEN estaciones.estado = 'DESCONECTADA' THEN 'FUERA_SERVICIO' ELSE estaciones.estado END
+                estado = CASE
+                    WHEN estaciones.estado = 'DESCONECTADA'
+                    THEN
+                        CASE
+                            WHEN estaciones.bloqueada = 1
+                                OR EXISTS (
+                                    SELECT 1 FROM clima_ws
+                                    WHERE estacion = estaciones.id
+                                      AND alerta = 1
+                                )
+                                OR EXISTS (
+                                    SELECT 1 FROM bloqueos_seguridad
+                                    WHERE estacion = estaciones.id
+                                      AND bloqueada = 1
+                                )
+                            THEN 'FUERA_SERVICIO'
+                            ELSE 'DISPONIBLE'
+                        END
+                    ELSE estaciones.estado
+                END
             """;
 
-        // Abrimos la conexión con SQLite.
-        // PreparedStatement permite ejecutar consultas con parámetros.
         try (Connection conexion = conectar();
-             java.sql.PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
 
-            // Asignamos los valores a los parámetros de la consulta.
             sentencia.setString(1, id);
             sentencia.setString(2, ubicacion);
+            sentencia.setString(3, id);
+            sentencia.setString(4, id);
 
-            // Ejecutamos la operación en la base de datos.
             sentencia.executeUpdate();
 
-            // Mostramos un mensaje para confirmar la operación.
             System.out.println("La estación " + id + " se ha guardado correctamente en la base de datos.");
         }
     }
-
     
     // TRANSICIONES: la fuga prevalece; ningun OK puede anular un bloqueo/fuga.
     public static boolean actualizarEstado(String id, String estado) throws SQLException {
@@ -199,8 +229,29 @@ public class BaseDatos {
         switch (estado) {
             case "FUGA" -> sql = "UPDATE estaciones SET estado='FUGA' WHERE id=?";
             case "DESCONECTADA" -> sql = "UPDATE estaciones SET estado='DESCONECTADA' WHERE id=?";
-            case "DISPONIBLE" -> sql = "UPDATE estaciones SET estado=CASE WHEN bloqueada=1 THEN 'FUERA_SERVICIO' "
-                    + "ELSE 'DISPONIBLE' END WHERE id=? AND estado='DESCONECTADA'";
+            
+            case "DISPONIBLE" -> sql = """
+                UPDATE estaciones
+                SET estado = CASE
+                WHEN bloqueada = 1
+                    OR EXISTS (
+                        SELECT 1
+                        FROM clima_ws
+                        WHERE clima_ws.estacion = estaciones.id
+                        AND clima_ws.alerta = 1
+                    ) OR EXISTS (
+                        SELECT 1
+                        FROM bloqueos_seguridad
+                        WHERE bloqueos_seguridad.estacion = estaciones.id
+                        AND bloqueos_seguridad.bloqueada = 1
+                    )
+                    THEN 'FUERA_SERVICIO'
+                    ELSE 'DISPONIBLE'
+                END
+                WHERE id = ?
+                AND estado = 'DESCONECTADA'
+                """;
+
             default -> sql = "UPDATE estaciones SET estado=? WHERE id=? AND estado!='FUGA'";
         }
         try (Connection con = conectar(); PreparedStatement ps = con.prepareStatement(sql)) {
@@ -239,10 +290,36 @@ public class BaseDatos {
     }
 
     public static boolean activarEstacion(String id) throws SQLException {
-        String sql = "UPDATE estaciones SET bloqueada=0, "
-                + "estado=CASE WHEN estado='FUERA_SERVICIO' THEN 'DISPONIBLE' ELSE estado END "
-                + "WHERE id=? AND bloqueada=1 AND estado='FUERA_SERVICIO'";
-        try (Connection con = conectar(); PreparedStatement ps = con.prepareStatement(sql)) {
+
+        // Solo retiramos el bloqueo administrativo si no existe
+        // una alerta meteorologica activa para esta estacion.
+        String sql = """
+            UPDATE estaciones
+            SET bloqueada = 0,
+                estado = CASE
+                    WHEN estado = 'FUERA_SERVICIO'
+                    THEN 'DISPONIBLE'
+                    ELSE estado
+                END
+            WHERE id = ?
+            AND bloqueada = 1
+            AND estado = 'FUERA_SERVICIO'
+            AND NOT EXISTS (
+                SELECT 1
+                FROM clima_ws
+                WHERE clima_ws.estacion = estaciones.id
+                    AND clima_ws.alerta = 1
+            ) AND NOT EXISTS (
+                SELECT 1
+                FROM bloqueos_seguridad
+                WHERE bloqueos_seguridad.estacion = estaciones.id
+                AND bloqueos_seguridad.bloqueada = 1
+            )
+            """;
+
+        try (Connection con = conectar();
+            PreparedStatement ps = con.prepareStatement(sql)) {
+
             ps.setString(1, id);
             return ps.executeUpdate() > 0;
         }
@@ -272,6 +349,28 @@ public class BaseDatos {
         return sb.length() == 0 ? "NINGUNA" : sb.toString();
     }
 
+    // Consultamos si la estacion tiene una alerta meteorologica activa.
+    public static boolean tieneAlertaClimatica(String idEstacion)
+            throws SQLException {
+
+        String sql = """
+            SELECT 1
+            FROM clima_ws
+            WHERE estacion = ?
+              AND alerta = 1
+            """;
+
+        try (Connection conexion = conectar();
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+
+            sentencia.setString(1, idEstacion);
+
+            try (ResultSet resultado = sentencia.executeQuery()) {
+                return resultado.next();
+            }
+        }
+    }
+
     // Comprueba si una estación está disponible para iniciar un riego.
     public static boolean estacionDisponible(String id) throws SQLException {
 
@@ -290,19 +389,38 @@ public class BaseDatos {
             }
         }
     }
-
-    // Permite volver a DISPONIBLE cuando se resuelve una fuga.
+    
+    // Resuelve una fuga sin eliminar otras restricciones existentes.
     public static boolean resolverAveria(String id) throws SQLException {
 
-        String sql = "UPDATE estaciones SET estado = CASE WHEN bloqueada=1 THEN 'FUERA_SERVICIO' "
-                + "ELSE 'DISPONIBLE' END WHERE id = ? AND estado = 'FUGA'";
+        String sql = """
+            UPDATE estaciones
+            SET estado = CASE
+                WHEN bloqueada = 1
+                    OR EXISTS (
+                        SELECT 1
+                        FROM clima_ws
+                        WHERE clima_ws.estacion = estaciones.id
+                          AND clima_ws.alerta = 1
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                        FROM bloqueos_seguridad
+                        WHERE bloqueos_seguridad.estacion = estaciones.id
+                          AND bloqueos_seguridad.bloqueada = 1
+                    )
+                THEN 'FUERA_SERVICIO'
+                ELSE 'DISPONIBLE'
+            END
+            WHERE id = ?
+              AND estado = 'FUGA'
+            """;
 
         try (Connection conexion = conectar();
-            PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
 
             sentencia.setString(1, id);
 
-            // Devuelve true si se ha actualizado la estación.
             return sentencia.executeUpdate() > 0;
         }
     }
@@ -369,5 +487,37 @@ public class BaseDatos {
         }
 
         return null;
+    }
+
+    // Restauramos una estacion cuando desaparece su alerta meteorologica.
+    // No eliminamos bloqueos administrativos ni modificamos averias.
+    public static boolean restaurarTrasClima(String idEstacion)
+            throws SQLException {
+
+        String sql = """
+            UPDATE estaciones
+            SET estado = 'DISPONIBLE'
+            WHERE id = ?
+              AND estado = 'FUERA_SERVICIO'
+              AND bloqueada = 0
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM clima_ws
+                  WHERE clima_ws.estacion = estaciones.id
+                    AND clima_ws.alerta = 1
+              ) AND NOT EXISTS (
+                  SELECT 1
+                  FROM bloqueos_seguridad
+                  WHERE bloqueos_seguridad.estacion = estaciones.id
+                  AND bloqueos_seguridad.bloqueada = 1
+                )
+            """;
+
+        try (Connection conexion = conectar();
+             PreparedStatement sentencia = conexion.prepareStatement(sql)) {
+
+            sentencia.setString(1, idEstacion);
+            return sentencia.executeUpdate() > 0;
+        }
     }
 }

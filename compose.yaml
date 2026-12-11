@@ -56,12 +56,51 @@ services:
       - "6000:6000"
     environment:
       WM_OPERARIOS: OP-01,OP-02,ADMIN
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:-}
+      WM_REGISTRY_URL: ${WM_REGISTRY_URL:-https://registry:8443}
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:-}
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
     volumes:
       - central_data:/data
+      - registry_certs:/certs:ro
     stdin_open: true
     tty: true
     command: ["WM_Central", "6000", "broker:29092"]
     restart: unless-stopped
+
+
+  # Servicio REST para consultar los datos de Central.
+  api-central:
+    build:
+      context: ./API_Central
+      dockerfile: Dockerfile
+
+    image: wm-api-central:local
+
+    restart: unless-stopped
+
+    # Indicamos la ruta de SQLite dentro del contenedor.
+    environment:
+      PORT: "8080"
+      DB_PATH: /data/wm_central.db
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:-}
+      API_PANEL_TOKEN: ${API_PANEL_TOKEN:-}
+      CENTRAL_ALERT_URL: http://central:8091/api/alertas
+      PANEL_USER: ${PANEL_USER:-}
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-}
+
+    # Durante las pruebas solo accedemos desde nuestro ordenador.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    # Compartimos los datos persistentes de Central.
+    volumes:
+      - central_data:/data
+
+    # Central debe estar iniciada antes que la API.
+    depends_on:
+      central:
+        condition: service_started
 
   panel:
     image: wm-central:local
@@ -147,3 +186,4 @@ services:
 volumes:
   central_data:
   kafka_data:
+  registry_certs:

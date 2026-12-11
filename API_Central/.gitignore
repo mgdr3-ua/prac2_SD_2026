@@ -1,0 +1,14 @@
+# Dependencias instaladas por npm.
+node_modules/
+
+# Variables de entorno y credenciales.
+.env
+.env.*
+
+# Bases de datos y archivos auxiliares de SQLite.
+*.db
+*.db-shm
+*.db-wal
+
+# Archivos temporales.
+npm-debug.log*
