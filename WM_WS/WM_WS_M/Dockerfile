@@ -1,8 +1,7 @@
 FROM eclipse-temurin:17-jdk AS build
 WORKDIR /build
 COPY *.java ./
-RUN javac --release 17 *.java
-
+RUN javac --release 17 -encoding UTF-8 *.java
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /build/*.class ./
