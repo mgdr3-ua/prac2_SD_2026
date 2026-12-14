@@ -23,11 +23,16 @@ public class MotorRiego implements AutoCloseable {
     private final String idEstacion;
     private final AtomicBoolean averia;
     private final KafkaProducer<String, String> productor;
+    private final SeguridadWS seguridad;
+    private final boolean strict;
     private final double caudal = 12.0; // litros por minuto, valor de simulacion
 
     // Estado compartido entre el hilo de riego y los hilos que gestionan las órdenes.
     // volatile permite que los cambios sean visibles entre los distintos hilos.
-    private volatile boolean bloqueada;
+    private volatile boolean bloqueoAdmin;
+    private volatile boolean bloqueoClima;
+    private volatile boolean bloqueoSeguridad;
+    private volatile int ultimaVersionClave;
     private volatile boolean regando;
     private volatile String causaParada;
     private volatile Thread hiloRiegoActual;
@@ -39,9 +44,13 @@ public class MotorRiego implements AutoCloseable {
      * Se utiliza confirmación de todos los réplicas disponibles (acks=all)
      * para solicitar una mayor garantía de recepción de los mensajes.
      */
-    public MotorRiego(String broker, String idEstacion, AtomicBoolean averia) {
+    public MotorRiego(String broker, String idEstacion, AtomicBoolean averia,
+                      SeguridadWS seguridad, boolean strict) {
         this.idEstacion = idEstacion;
         this.averia = averia;
+        this.seguridad=seguridad;
+        this.strict=strict;
+        this.ultimaVersionClave=seguridad.versionActual();
         Properties p = new Properties();
         p.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, broker);
         p.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
@@ -56,7 +65,12 @@ public class MotorRiego implements AutoCloseable {
      * Si Kafka devuelve un error, este se muestra por consola.
      */
     private void publicar(String mensaje) {
-        productor.send(new ProducerRecord<>("eventos-estaciones", idEstacion, mensaje),
+        String payload=mensaje;
+        if(strict) {
+            try { payload=seguridad.cifrar(mensaje); }
+            catch(Exception e) { System.err.println("Evento NO enviado sin clave AES valida: "+e.getMessage());return; }
+        }
+        productor.send(new ProducerRecord<>("eventos-estaciones", idEstacion, payload),
                 (meta, error) -> {
                     if (error != null) System.err.println("No se ha podido comunicar el evento de la estación " + idEstacion + " a Kafka: " + error.getMessage());
                 });
@@ -91,7 +105,9 @@ public class MotorRiego implements AutoCloseable {
      * Si alguna condición falla, publica un evento de rechazo.
      */
     public synchronized void iniciar(String idSolicitud, String idOperario, int duracion) {
-        String motivo = averia.get() ? "FUGA" : bloqueada ? "BLOQUEADA" :
+        actualizarClave(seguridad.versionActual());
+        String motivo = averia.get() ? "FUGA" :
+                bloqueoAdmin || bloqueoClima || bloqueoSeguridad ? "BLOQUEADA" :
                 regando ? "OCUPADA" : duracion <= 0 ? "ERROR" : null;
         if (motivo != null) {
             publicar("RECHAZADO#" + idSolicitud + "#" + idEstacion + "#" + motivo);
@@ -199,29 +215,42 @@ public class MotorRiego implements AutoCloseable {
         solicitarParada("FUGA");
     }
 
-    /**
-     * Bloquea administrativamente la estación.
-     * Si existe un riego activo, solicita su interrupción y publica
-     * el evento BLOQUEADA para informar del cambio de estado.
-     */
-    public synchronized void bloquear(String idAdministracion) {
-        bloqueada = true;
-        solicitarParada("BLOQUEO");
-        publicar("BLOQUEADA#" + idAdministracion + "#" + idEstacion);
+    /** Estado de la válvula para informar al Monitor sin confundirla con disponibilidad. */
+    public boolean estaRegando() { return regando; }
+
+    /** Un nuevo material de clave restaura únicamente el bloqueo de seguridad. */
+    public synchronized void actualizarClave(int version) {
+        if (version > ultimaVersionClave) {
+            ultimaVersionClave=version;
+            bloqueoSeguridad=false;
+            System.out.println("WS "+idEstacion+": clave AES instalada, version "+version);
+        }
     }
 
-    /**
-     * Reactiva una estación bloqueada administrativamente.
-     * No permite la activación mientras exista una fuga y publica
-     * el evento ACTIVADA cuando se elimina el bloqueo.
-     */
-    public synchronized void activar(String idAdministracion) {
-        if (averia.get()) {
-            System.out.println("La estación " + idEstacion + " no puede activarse mientras exista una fuga. Orden: " + idAdministracion + ".");
-            return;
+    /** Bloqueos independientes: climatologia nunca interrumpe el riego en curso. */
+    public synchronized void bloquear(String referencia) {
+        if(referencia.startsWith("MET-")) bloqueoClima=true;
+        else if(referencia.startsWith("SEG-")) {
+            bloqueoSeguridad=true;
+            solicitarParada("BLOQUEO");
+        }else {
+            bloqueoAdmin=true;
+            solicitarParada("BLOQUEO");
         }
-        bloqueada = false;
-        publicar("ACTIVADA#" + idAdministracion + "#" + idEstacion);
+        publicar("BLOQUEADA#"+referencia+"#"+idEstacion);
+    }
+
+    /** Quitar exclusivamente la causa administrativa o meteorologica pedida. */
+    public synchronized void activar(String referencia) {
+        if(referencia.startsWith("MET-")) bloqueoClima=false;
+        else if(referencia.startsWith("ADM-")) bloqueoAdmin=false;
+        else {
+            System.err.println("Activacion rechazada: causa de bloqueo desconocida");return;
+        }
+        if (averia.get() || bloqueoClima || bloqueoAdmin || bloqueoSeguridad) {
+            System.out.println("WS "+idEstacion+": mantiene otros bloqueos activos");
+        }
+        publicar("ACTIVADA#"+referencia+"#"+idEstacion);
     }
 
     /**

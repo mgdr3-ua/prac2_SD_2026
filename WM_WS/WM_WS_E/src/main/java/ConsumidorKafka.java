@@ -14,14 +14,18 @@ public class ConsumidorKafka implements Runnable {
     private final String broker;
     private final String idEstacion;
     private final MotorRiego motor;
+    private final SeguridadWS seguridad;
+    private final boolean strict;
 
     // Constructor
     public ConsumidorKafka(String broker, String idEstacion,
-                           MotorRiego motor) {
+                           MotorRiego motor, SeguridadWS seguridad, boolean strict) {
 
         this.broker = broker;
         this.idEstacion = idEstacion;
         this.motor = motor;
+        this.seguridad=seguridad;
+        this.strict=strict;
     }
 
     @Override
@@ -85,6 +89,14 @@ public class ConsumidorKafka implements Runnable {
                 for (ConsumerRecord<String, String> mensaje : mensajes) {
 
                     String contenido = mensaje.value();
+                    if (strict) {
+                        if (!idEstacion.equals(mensaje.key())) continue;
+                        try { contenido=seguridad.descifrar(contenido,mensaje.key()); }
+                        catch(Exception ex) {
+                            System.err.println("WS "+idEstacion+": orden sin autenticar, repetida, alterada o con version invalida: "+ex.getMessage());
+                            continue;
+                        }
+                    }
 
                     // Separamos los campos del mensaje
                     String[] partes = contenido.split("#", -1);
