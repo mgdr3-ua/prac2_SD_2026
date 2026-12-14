@@ -12,6 +12,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class WeatherOffice {
     private final StationCities stations;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    private final HttpClient centralHttp;
     private final String openWeatherBase, apiKey, centralUrl, centralKey, adminKey;
     private final Map<String,Sample> samples = new ConcurrentHashMap<>();
     private final Map<String,Delivered> delivered = new ConcurrentHashMap<>();
@@ -40,10 +46,11 @@ public final class WeatherOffice {
     private record Delivered(String city, boolean alert) {}
     private WeatherOffice(StationCities cities) {
         this.stations = cities;
+        centralHttp = centralClient();
         apiKey = env("OPENWEATHER_API_KEY", "");
         openWeatherBase = env("WM_WEATHER_API_URL", "https://api.openweathermap.org/data/2.5/weather");
-        centralUrl = env("WM_WEATHER_CENTRAL_URL", "http://localhost:8081/api/weather/alerts");
-        centralKey = env("WM_WEATHER_CENTRAL_KEY", "");
+        centralUrl = env("WM_WEATHER_CENTRAL_URL", "http://localhost:8080");
+        centralKey = env("WM_WEATHER_API_TOKEN", env("WM_WEATHER_CENTRAL_KEY", ""));
         adminKey = env("WM_WEATHER_ADMIN_KEY", "");
     }
     public static void main(String[] args) throws Exception {
@@ -94,10 +101,9 @@ public final class WeatherOffice {
             if (!city.equals(stations.get(id))) return;
             Sample sample = new Sample(city,temperature,summary,alert,reason,Instant.now().toString(),null);
             samples.put(id,sample);
-            Delivered prev = delivered.get(id);
-            if (prev == null || !prev.city().equals(city) || prev.alert() != alert) {
-                if (sendAlert(id,sample)) delivered.put(id,new Delivered(city,alert));
-            }
+            // Reconciliacion en cada ciclo: temperatura visible siempre actualizada,
+            // restablecimiento tras reinicios de API_Central sin nuevas transiciones.
+            if (sendAlert(id,sample)) delivered.put(id,new Delivered(city,alert));
         } catch (Exception ex) {
             String error = ex.getClass().getSimpleName() + ": " + ex.getMessage();
             samples.put(id,new Sample(city,null,"DESCONOCIDO",false,"SIN_DATOS",Instant.now().toString(),error));
@@ -106,16 +112,19 @@ public final class WeatherOffice {
         }
     }
     private boolean sendAlert(String id,Sample s) {
-        if (centralKey.isBlank()) { System.err.println("WM_W: falta WM_WEATHER_CENTRAL_KEY para notificar a API_Central"); return false; }
+        if (centralKey.isBlank()) { System.err.println("WM_W: falta WM_WEATHER_API_TOKEN para notificar a API_Central"); return false; }
         Map<String,Object> body = new HashMap<>();
-        body.put("stationId",id); body.put("city",s.city()); body.put("alert",s.alert());
-        body.put("temperatureC",s.temperatureC()); body.put("condition",s.condition());
-        body.put("reason",s.reason()); body.put("timestamp",s.time());
+        body.put("ciudad",s.city()); body.put("temperatura",s.temperatureC());
+        body.put("lluvia", "PRECIPITACION".equals(s.reason()));
+        body.put("alerta",s.alert());
+        body.put("motivo",s.alert() ? s.reason() : "");
         try {
-            HttpRequest r = HttpRequest.newBuilder(URI.create(centralUrl)).timeout(Duration.ofSeconds(3))
-                    .header("Content-Type","application/json").header("X-WM-Weather-Key",centralKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8)).build();
-            HttpResponse<String> result = http.send(r,HttpResponse.BodyHandlers.ofString());
+            String url = centralUrl.replaceAll("/+$", "") + "/api/estaciones/" +
+                    URLEncoder.encode(id, StandardCharsets.UTF_8) + "/alerta-clima";
+            HttpRequest r = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(3))
+                    .header("Content-Type","application/json").header("Authorization","Bearer "+centralKey)
+                    .PUT(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8)).build();
+            HttpResponse<String> result = centralHttp.send(r,HttpResponse.BodyHandlers.ofString());
             if (result.statusCode() < 200 || result.statusCode() >= 300) throw new IOException("API_Central HTTP " + result.statusCode());
             System.out.printf("WM_W: notificado %s ciudad=%s alerta=%s motivo=%s temp=%.1f%n",id,s.city(),s.alert(),s.reason(),s.temperatureC());
             return true;
@@ -192,6 +201,23 @@ public final class WeatherOffice {
                 }
             }
         }
+    }
+    /** Certificado público de API_Central/ingress; la verificación de hostname sigue activa. */
+    private static HttpClient centralClient() {
+        HttpClient.Builder builder=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3));
+        String file=System.getenv().getOrDefault("WM_WEATHER_CENTRAL_CERT_FILE","");
+        if(file.isBlank())return builder.build();
+        try {
+            var cf=CertificateFactory.getInstance("X.509");
+            java.security.cert.Certificate cert;
+            try(var in=Files.newInputStream(Path.of(file))){cert=cf.generateCertificate(in);}
+            KeyStore store=KeyStore.getInstance(KeyStore.getDefaultType());store.load(null,null);
+            store.setCertificateEntry("api-central",cert);
+            TrustManagerFactory tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tm.init(store);
+            SSLContext ctx=SSLContext.getInstance("TLS");ctx.init(null,tm.getTrustManagers(),null);
+            return builder.sslContext(ctx).build();
+        }catch(Exception e){throw new IllegalStateException("Certificado API_Central invalido: "+e.getMessage(),e);}
     }
     private static String env(String k,String fallback) { return System.getenv().getOrDefault(k,fallback); }
 }
