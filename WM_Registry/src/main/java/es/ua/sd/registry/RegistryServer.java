@@ -62,6 +62,23 @@ public final class RegistryServer {
         try {
             String method = ex.getRequestMethod(); String path = ex.getRequestURI().getPath();
             if (path.equals("/health") && method.equals("GET")) { send(ex, 200, Json.object("status", "UP")); return; }
+            // Contrato interno acordado: CENTRAL valida el token mediante HTTPS y un secreto diferente.
+            if (path.equals("/api/autenticaciones/verificar") && method.equals("POST")) {
+                if (!validSecret(bearer(ex), internalKey)) {
+                    send(ex, 401, Json.object("autorizado", false)); return;
+                }
+                Map<String,String> request = Json.strings(readBody(ex));
+                String id = request.getOrDefault("estacion", "");
+                String credential = request.getOrDefault("credencial", "");
+                if (!validId(id) || !store.authenticate(id, credential)) {
+                    log(ex, "AUTENTICACION_FALLIDA", validId(id) ? id : "INVALIDA");
+                    send(ex, 401, Json.object("autorizado", false)); return;
+                }
+                StationStore.Station station = store.get(id);
+                log(ex, "AUTENTICACION_OK", id);
+                send(ex, 200, Json.object("autorizado", true, "ubicacion", station.location()));
+                return;
+            }
             if (path.equals("/api/stations") && method.equals("POST")) {
                 if (!validSecret(ex.getRequestHeaders().getFirst("X-Enrollment-Key"), enrollmentKey)) {
                     send(ex, 401, error("Credencial de alta incorrecta")); return;
