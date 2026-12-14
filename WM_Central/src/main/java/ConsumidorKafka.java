@@ -67,6 +67,10 @@ public class ConsumidorKafka extends Thread {
                     // Una solicitud debe tener exactamente 5 campos.
                     if (campos.length != 5 || !campos[0].equals("SOLICITAR")) {
                         System.out.println("La Central ha recibido una solicitud con un formato incorrecto.");
+                        
+                        // Guardamos los mensajes que no tienen el formato esperado.
+                        auditarSolicitud("DESCONOCIDO", "SOLICITUD_INVALIDA", "RECHAZADO", "Formato incorrecto en una solicitud recibida por Kafka");
+
                         continue;
                     }
 
@@ -82,16 +86,29 @@ public class ConsumidorKafka extends Thread {
 
                         if (duracion <= 0) {
                             System.out.println("La duración solicitada no es válida.");
+                            
+                            auditarSolicitud(idOperario, "VALIDACION_DURACION",
+                                "RECHAZADO", "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", duracion no positiva: " + duracion);
+
                             continue;
                         }
                     } catch (NumberFormatException e) {
                         System.out.println("La duración solicitada no es válida.");
+                        
+                        auditarSolicitud(idOperario, "VALIDACION_DURACION",
+                            "RECHAZADO", "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", duracion no numerica");
+
                         continue;
                     }
 
                     // Comprobamos que los identificadores no esten vacios.
                     if (idSolicitud.isBlank() || idOperario.isBlank() || idEstacion.isBlank()) {
                         System.out.println("No se puede procesar la solicitud: faltan identificadores de solicitud, operario o estación.");
+                        
+                        // Registramos las solicitudes que no incluyen todos los identificadores.
+                        auditarSolicitud( idOperario.isBlank() ? "DESCONOCIDO" : idOperario,
+                            "VALIDACION_IDENTIFICADORES", "RECHAZADO", "Faltan identificadores obligatorios en la solicitud");
+
                         continue;
                     }
 
@@ -105,6 +122,10 @@ public class ConsumidorKafka extends Thread {
                     try {
                         if (!BaseDatos.operarioRegistrado(idOperario)) {
                             System.out.println("La solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + " ha sido rechazada. Motivo: operario no registrado.");
+                            
+                            // Guardamos el rechazo cuando el operario no esta registrado.
+                            auditarSolicitud(idOperario, "VALIDACION_OPERARIO", "RECHAZADO", 
+                                "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", motivo: OPERARIO_INVALIDO");
 
                             String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#OPERARIO_INVALIDO";
 
@@ -114,6 +135,22 @@ public class ConsumidorKafka extends Thread {
 
                         // Consultamos el estado real de la estacion.
                         String estado = BaseDatos.obtenerEstadoEstacion(idEstacion);
+
+                        // Rechazamos nuevos riegos si existe una alerta climatica.
+                        // El riego que ya este en marcha podra finalizar normalmente.
+                        if (BaseDatos.tieneAlertaClimatica(idEstacion)) {
+
+                            String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#BLOQUEADA";
+
+                            productor.notificarOperario(idOperario, respuesta);
+
+                            Auditoria.registrar(idOperario, null, "RIEGO_RECHAZADO_CLIMA",
+                                    "RECHAZADO", "Solicitud " + idSolicitud + ", estacion " + idEstacion + ": alerta meteorologica activa");
+
+                            System.out.println("Riego rechazado en " + idEstacion + " por alerta meteorologica.");
+
+                            continue;
+                        }
 
                         if (!"DISPONIBLE".equals(estado)) {
 
@@ -143,6 +180,10 @@ public class ConsumidorKafka extends Thread {
 
                             System.out.println("La solicitud " + idSolicitud + " del operario " + idOperario + " para la estación " + idEstacion + " ha sido rechazada. Motivo: " + TextoConsola.motivo(motivo) + ".");
 
+                            // Registramos el motivo por el que la estacion no puede regar.
+                            auditarSolicitud(idOperario, "VALIDACION_ESTACION", "RECHAZADO",
+                                "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", motivo: " + motivo);
+
                             String respuesta = "RECHAZADA#" + idSolicitud + "#" + idOperario + "#" + idEstacion + "#" + motivo;
 
                             productor.notificarOperario(idOperario, respuesta);
@@ -171,13 +212,22 @@ public class ConsumidorKafka extends Thread {
                             String notificacion = "RECHAZADA#" + idSolicitud + "#" + idOperario
                                     + "#" + idEstacion + "#" + motivo;
 
+                            // Guardamos los conflictos al intentar reservar una estacion.
+                            auditarSolicitud(idOperario, "RESERVA_ESTACION", "RECHAZADO",
+                                "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", motivo: " + motivo);
+
                             productor.notificarOperario(idOperario, notificacion);
                             continue;
                         }
 
                         // Si es nueva, enviamos la orden al motor
                         productor.enviarOrdenEstacion(idEstacion, orden);
-                    
+                   
+                        // La solicitud ha pasado las validaciones y se ha enviado al Engine.
+                        // Todavia no significa que el riego haya comenzado.
+                        auditarSolicitud(idOperario, "SOLICITUD_RIEGO", "ORDEN_ENVIADA",
+                            "Solicitud: " + idSolicitud + ", estacion: " + idEstacion + ", duracion: " + duracion + " segundos");
+
                     } catch (SQLException e) {
                         System.err.println("La Central no ha podido consultar la base de datos: " + e.getMessage());
                     }
@@ -188,4 +238,23 @@ public class ConsumidorKafka extends Thread {
             System.err.println("Error en consumidor Kafka: " + e.getMessage());
         }
     }
+
+    // Guardamos los eventos relacionados con las solicitudes de riego.
+    // Si hay un error en la auditoria, no interrumpimos la solicitud.
+    private static void auditarSolicitud(String actor, String accion, String resultado, String descripcion) {
+
+        try {
+            Auditoria.registrar(
+                actor,
+                null,
+                accion,
+                resultado,
+                descripcion
+            );
+
+        } catch (SQLException e) {
+            System.err.println("No se pudo guardar la auditoria de la solicitud: " + e.getMessage());
+        }
+    }
+
 }

@@ -90,8 +90,17 @@ public void run() {
 
                         if (actualizada) {
                             System.out.println("La estación " + idEstacion + " ha actualizado su estado a " + TextoConsola.estado(nuevoEstado) + ".");
+                            
+                             // Guardamos en la auditoria el cambio de estado de la estacion.
+                            Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(), "CAMBIO_ESTADO", "CORRECTO", "Nuevo estado: " + nuevoEstado);
+                            
                             salida.writeUTF("STATUS#OK#Estado actualizado correctamente");
                         } else {
+
+                            // Registramos los intentos de actualizar una estacion
+                            // cuando no se ha podido realizar el cambio.
+                            Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(), "CAMBIO_ESTADO", "RECHAZADO", "No se pudo actualizar al estado " + nuevoEstado);
+                            
                             salida.writeUTF("STATUS#ERROR#No se puede actualizar el estado de la estacion");
                         }
 
@@ -140,9 +149,19 @@ public void run() {
                         if (actualizada) {
 
                             System.out.println("FUGA".equals(tipoAveria) ? "Se ha registrado una fuga en la estación " + idEstacion + "." : "La avería de la estación " + idEstacion + " se ha resuelto.");                            
+                            
+                            // Guardamos si se ha detectado una fuga o si se ha resuelto.
+                            Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(), "FUGA".equals(tipoAveria)
+                                ? "FUGA_DETECTADA"
+                                : "AVERIA_RESUELTA", "CORRECTO", "Averia comunicada por la estacion " + idEstacion);
+
                             salida.writeUTF("STATUS#OK#Averia procesada correctamente");
 
                         } else {
+
+                            // Registramos que no se ha podido procesar la averia.
+                            Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(),"PROCESAR_AVERIA","RECHAZADO","Tipo de averia: " + tipoAveria );
+                            
                             salida.writeUTF("STATUS#ERROR#Estacion no registrada");
                         }
 

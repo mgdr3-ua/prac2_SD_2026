@@ -40,6 +40,14 @@ public class WM_Central {
             }
             BaseDatos.registrarOperario("ADMIN");
             BaseDatos.crearTablaRiegos();
+            // Release 2: crear la tabla de auditoría.
+            Auditoria.crearTabla();
+            // Preparamos el registro persistente de alertas meteorologicas.
+            ReceptorAlertasClima.crearTabla();
+            // Preparamos las claves de cifrado individuales de las estaciones.
+            ClavesEstaciones.crearTabla();
+            BloqueosSeguridad.crearTabla();
+            HistorialRiegos.crearTabla();
             BaseDatos.desconectarEstaciones(); // Al reiniciar CENTRAL, las estaciones todavía no están conectadas.
             
             System.out.println("Base de datos SQLite inicializada correctamente.");
@@ -52,9 +60,44 @@ public class WM_Central {
             return;
         }
 
+        // Iniciamos el receptor REST interno antes de atender estaciones.
+        try {
+            ReceptorAlertasClima.iniciar();
+        } catch (Exception error) {
+            System.err.println( "No se pudo iniciar el receptor meteorologico: " + error.getMessage());
+            return;
+        }
+
+        // Procesamos las alertas meteorologicas pendientes sin bloquear
+        // el servidor principal ni los consumidores Kafka.
+        Thread coordinadorClima = new Thread(new CoordinadorClima(kafka), "Coordinador-clima");
+
+        coordinadorClima.setDaemon(true);
+        coordinadorClima.start();
+
         try (ServerSocket servidor = new ServerSocket(puerto)) {
 
         System.out.println("Servidor iniciado correctamente.");
+        
+        // Registramos que central ha arrancado corerctamente y el puerto
+        // donde escucha las conexiones
+        try {
+            Auditoria.registrar(
+                "WM_Central",
+                null,
+                "SERVIDOR_INICIADO",
+                "CORRECTO",
+                "Central escuchando en el puerto " + puerto
+            );
+
+        } catch (SQLException e) {
+            // Si falla la auditoria mostramos el error para que central siga funcionando
+            System.err.println(
+                "No se pudo auditar el inicio de Central: "
+                + e.getMessage()
+            );
+        }
+
         // Iniciamos el menú en otro hilo para poder utilizarlo
         // mientras CENTRAL sigue atendiendo conexiones de las estaciones.
         MenuCentral menu = new MenuCentral(kafka);
@@ -100,6 +143,22 @@ public class WM_Central {
 
             System.out.println("Nueva conexión recibida desde " + socketCliente.getInetAddress() + ", puerto " + socketCliente.getPort() + ".");
             
+            // Cada vez que un cliente se conecta, guardamos su IP y su puerto
+            try {
+                Auditoria.registrar(
+                    "CLIENTE_NO_AUTENTICADO",
+                    socketCliente.getInetAddress().getHostAddress(),
+                    "CONEXION_TCP",
+                    "RECIBIDA",
+                    "Conexión desde el puerto remoto "
+                        + socketCliente.getPort()
+                );
+
+            } catch (SQLException e) {
+                //Si no podemos guardar el evento avisamos sin cerrar la conexion
+                System.err.println("No se pudo auditar la conexión TCP: " + e.getMessage());
+            }
+
             // Creamos un hilo independiente para atender a este cliente
             HiloCentral hilo = new HiloCentral(socketCliente, kafka);
 

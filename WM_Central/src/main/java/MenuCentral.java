@@ -28,6 +28,8 @@ public class MenuCentral extends Thread {
                 System.out.println("2. Bloquear una o TODAS");
                 System.out.println("3. Activar una o TODAS");
                 System.out.println("4. Iniciar riego en una o TODAS");
+                System.out.println("5. Consultar estado de claves AES");
+                System.out.println("6. Revocar clave AES de una estacion");
                 System.out.println("0. Salir del menu (CENTRAL sigue activa)");
                 System.out.print("Opcion: ");
                 if (!teclado.hasNextLine()) return;
@@ -38,6 +40,89 @@ public class MenuCentral extends Thread {
                         ConsultarEstaciones.mostrarEstaciones();
                         continue;
                     }
+
+                    if (opcion.equals("5")) {
+                        System.out.println("\n=== ESTADO DE CLAVES AES ===");
+                        for (String id : BaseDatos.listarIdsEstaciones()) {
+
+                            String estadoClave = ClavesEstaciones.consultarEstado(id);
+
+                            System.out.println("Estacion: " + id + " | Clave: " + estadoClave);
+                        }
+                        continue;
+                    }
+
+                    if (opcion.equals("6")) {
+
+                        System.out.print("ID de la estacion: ");
+                        String id = teclado.nextLine().trim();
+
+                        // Comprobamos que la estacion exista.
+                        if (id.isEmpty() || BaseDatos.obtenerEstadoEstacion(id) == null) {
+
+                            System.out.println("Estacion desconocida.");
+                            continue;
+                        }
+
+                        String estadoClave = ClavesEstaciones.consultarEstado(id);
+
+                        // No podemos revocar una clave que no existe o ya esta revocada.
+                        if (!"VIGENTE".equals(estadoClave)) {
+
+                            System.out.println("No se puede revocar la clave de " + id + ". Estado actual: " + estadoClave);
+
+                            Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "REVOCACION_CLAVE",
+                                    "RECHAZADO",
+                                    "Estacion " + id
+                                    + ": no existe una clave vigente"
+                            );
+
+                            continue;
+                        }
+
+                        // Por ahora evitamos revocar durante un riego activo.
+                        // La coordinacion con Engine se completara en la integracion.
+                        if ("REGANDO".equals(BaseDatos.obtenerEstadoEstacion(id)) || SolicitudesActivas.estacionOcupada(id)) {
+
+                            System.out.println("No se puede revocar mientras la estacion " + id + " tiene un riego en curso.");
+
+                            Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "REVOCACION_CLAVE",
+                                    "RECHAZADO",
+                                    "Estacion " + id + ": riego activo"
+                            );
+
+                            continue;
+                        }
+
+                        System.out.print("Confirmar revocacion de " + id + " (SI/NO): ");
+
+                        String confirmacion = teclado.nextLine().trim();
+
+                        if (!confirmacion.equalsIgnoreCase("SI")) {
+                            System.out.println("Operacion cancelada.");
+                            continue;
+                        }
+
+                        // Revocamos la clave, aplicamos el bloqueo y auditamos
+                        // dentro de una unica transaccion SQLite.
+                        boolean revocada = RevocacionSeguridad.revocar(id);
+
+                        if (revocada) {
+                            System.out.println("Clave de " + id + " revocada correctamente.");
+                            System.out.println("La estacion requiere una nueva autenticacion.");
+
+                        } else {
+                            System.out.println("No se ha podido revocar la clave de " + id);
+                        }
+                        continue;
+                    }
+
                     if (!opcion.equals("2") && !opcion.equals("3") && !opcion.equals("4")) {
                         System.out.println("Opcion desconocida.");
                         continue;
@@ -64,12 +149,32 @@ public class MenuCentral extends Thread {
                                 String orden = "BLOQUEAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
                                 System.out.println("La Central ha enviado una orden de bloqueo a la estación " + est + ".");
+
+                                // Guardamos la orden de bloqueo realizada desde el menu de Central.
+                                Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "BLOQUEO_ESTACION",
+                                    "ORDEN_ENVIADA",
+                                    "Orden de bloqueo enviada a la estacion " + est
+                                );
+
                             } else System.out.println("No se puede bloquear: " + est);
                         } else if (opcion.equals("3")) {
                             if (BaseDatos.activarEstacion(est)) {
                                 String orden = "ACTIVAR#ADM-" + UUID.randomUUID().toString().substring(0, 8) + "#" + est;
                                 productor.enviarOrdenEstacion(est, orden);
                                 System.out.println("La Central ha enviado una orden de activación a la estación " + est + ".");
+
+                                // Registramos que se ha enviado una orden para activar la estacion.
+                                Auditoria.registrar(
+                                    "ADMIN",
+                                    null,
+                                    "ACTIVACION_ESTACION",
+                                    "ORDEN_ENVIADA",
+                                    "Orden de activacion enviada a la estacion " + est
+                                );
+
                             } else System.out.println("No se puede activar: " + est);
                         } else {
                             // Misma ruta de validacion que WM_FO (no saltar autorizacion).

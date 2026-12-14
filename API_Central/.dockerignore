@@ -1,0 +1,15 @@
+# No copiamos las dependencias locales.
+node_modules/
+
+# Evitamos introducir bases de datos en la imagen.
+*.db
+*.db-wal
+*.db-shm
+
+# Archivos privados y temporales.
+.env
+.env.*
+npm-debug.log*
+
+# Archivos del control de versiones.
+.git/
