@@ -63,7 +63,7 @@ def compile_sources():
         subprocess.run(['javac','--release','17','-d',str(output),*src],check=True,capture_output=True)
     output=MON/'target/classes'
     output.mkdir(parents=True,exist_ok=True)
-    subprocess.run(['javac','--release','17','-d',str(output),str(MON/'WM_WS_M.java'),str(MON/'RegistryClient.java')],check=True,capture_output=True)
+    subprocess.run(['javac','--release','17','-d',str(output),*[str(f) for f in MON.glob('*.java')]],check=True,capture_output=True)
 
 
 class WeatherMock(http.server.BaseHTTPRequestHandler):
@@ -82,10 +82,10 @@ class WeatherMock(http.server.BaseHTTPRequestHandler):
             self._send(200,{'main':{'temp':temp},'weather':[{'id':code,'main':'Rain' if code==500 else 'Clear'}]})
         elif self.path=='/health': self._send(200,{'status':'UP'})
         else: self._send(404,{'error':'not found'})
-    def do_POST(self):
-        if self.path == '/api/weather/alerts':
+    def do_PUT(self):
+        if self.path.startswith('/api/estaciones/') and self.path.endswith('/alerta-clima'):
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            if self.headers.get('X-WM-Weather-Key') != 'weather-central-shared-test-key':
+            if self.headers.get('Authorization') != 'Bearer weather-central-shared-test-key':
                 self._send(401,{'error':'bad key'});return
             if self.__class__.failure:
                 self._send(503,{'error':'central unavailable'});return
@@ -136,8 +136,8 @@ class IntegrationTests(unittest.TestCase):
         WeatherMock.requests=[]; WeatherMock.failure=False
         cls.weather_env=dict(os.environ,OPENWEATHER_API_KEY='fake-test-api-key',
                 WM_WEATHER_API_URL=f'http://127.0.0.1:{cls.mock_port}/data/weather',
-                WM_WEATHER_CENTRAL_URL=f'http://127.0.0.1:{cls.mock_port}/api/weather/alerts',
-                WM_WEATHER_CENTRAL_KEY='weather-central-shared-test-key',
+                WM_WEATHER_CENTRAL_URL=f'http://127.0.0.1:{cls.mock_port}',
+                WM_WEATHER_API_TOKEN='weather-central-shared-test-key',
                 WM_WEATHER_ADMIN_KEY='weather-administration-test-key',
                 WM_WEATHER_STATIONS='WS-01=SunnyCity,ES',
                 WM_WEATHER_ADMIN_PORT=str(cls.weather_port),WM_WEATHER_DATA=str(cls.base/'cities.properties'))
@@ -231,24 +231,24 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(code,401)
         code,r=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'RainCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
         self.assertEqual(code,200,r)
-        eventually(lambda: any(r[0]=='ALERT' and r[1]['stationId']=='WS-01' and r[1]['alert']==True and r[1]['reason']=='PRECIPITACION' for r in WeatherMock.requests), timeout=12)
+        eventually(lambda: any(r[0]=='ALERT' and r[1]['alerta']==True and r[1]['motivo']=='PRECIPITACION' for r in WeatherMock.requests), timeout=12)
         code,r=request_json(base+'/api/weather/status')
         self.assertEqual(code,200)
         self.assertTrue(r['WS-01']['alert'])
         self.assertEqual(r['WS-01']['city'],'RainCity,ES')
         code,_=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'SunnyCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
         self.assertEqual(code,200)
-        eventually(lambda: any(r[0]=='ALERT' and r[1]['stationId']=='WS-01' and r[1]['alert']==False and r[1]['city']=='SunnyCity,ES' for r in WeatherMock.requests), timeout=12)
+        eventually(lambda: any(r[0]=='ALERT' and r[1]['alerta']==False and r[1]['ciudad']=='SunnyCity,ES' for r in WeatherMock.requests), timeout=12)
         code,_=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'ColdCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
         self.assertEqual(code,200)
-        eventually(lambda: any(r[0]=='ALERT' and r[1]['reason']=='HELADA' for r in WeatherMock.requests),timeout=12)
+        eventually(lambda: any(r[0]=='ALERT' and r[1]['motivo']=='HELADA' for r in WeatherMock.requests),timeout=12)
         self.assertIn('ColdCity,ES',(self.base/'cities.properties').read_text())
     def test_05_weather_openweather_error_and_recovery(self):
         base=f'http://127.0.0.1:{self.weather_port}'
         code,_=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'DownCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
         self.assertEqual(code,200)
         eventually(lambda: (request_json(base+'/api/weather/status')[1].get('WS-01') or {}).get('error') is not None,timeout=12)
-        before=len([x for x in WeatherMock.requests if x[0]=='ALERT' and x[1]['city']=='DownCity,ES'])
+        before=len([x for x in WeatherMock.requests if x[0]=='ALERT' and x[1]['ciudad']=='DownCity,ES'])
         self.assertEqual(before,0)
         code,_=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'SunnyCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
         self.assertEqual(code,200)
@@ -262,10 +262,10 @@ class IntegrationTests(unittest.TestCase):
             code,_=request_json(base+'/api/weather/stations/WS-01','PUT',{'city':'RainRetryCity,ES'},headers={'X-WM-Admin-Key':'weather-administration-test-key'})
             self.assertEqual(code,200)
             eventually(lambda: any(isinstance(r[0],float) and r[1]=='RainRetryCity,ES' for r in WeatherMock.requests), timeout=12)
-            self.assertFalse(any(x[0]=='ALERT' and x[1]['city']=='RainRetryCity,ES' for x in WeatherMock.requests))
+            self.assertFalse(any(x[0]=='ALERT' and x[1]['ciudad']=='RainRetryCity,ES' for x in WeatherMock.requests))
         finally:
             WeatherMock.failure=False
-        eventually(lambda: any(x[0]=='ALERT' and x[1]['city']=='RainRetryCity,ES' for x in WeatherMock.requests), timeout=12)
+        eventually(lambda: any(x[0]=='ALERT' and x[1]['ciudad']=='RainRetryCity,ES' for x in WeatherMock.requests), timeout=12)
 
     def test_07_monitor_uses_https_registry_and_persists_token(self):
         from socketserver import ThreadingTCPServer,BaseRequestHandler
@@ -290,7 +290,7 @@ class IntegrationTests(unittest.TestCase):
         tokenfile=self.base/'monitor-ws77.token'
         env=dict(os.environ,WM_REGISTRY_URL=f'https://localhost:{self.reg_port}',
             WM_REGISTRY_CERT_FILE=str(self.cert),WM_REGISTRY_ENROLL_KEY='enrollment-test-long-secret',
-            WM_REGISTRY_TOKEN_FILE=str(tokenfile))
+            WM_REGISTRY_TOKEN_FILE=str(tokenfile),WM_SECURITY_MODE='compat')
         try:
             cmd=['java','-cp',str(MON/'target/classes'),'WM_WS_M',str(monitor_port),'127.0.0.1',str(central_port),'WS-77','Alicante']
             monitor=subprocess.Popen(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)

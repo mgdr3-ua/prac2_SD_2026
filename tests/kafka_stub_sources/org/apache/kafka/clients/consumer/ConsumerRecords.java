@@ -1,0 +1,1 @@
+package org.apache.kafka.clients.consumer;import java.util.*;public class ConsumerRecords<K,V> implements Iterable<ConsumerRecord<K,V>>{public Iterator<ConsumerRecord<K,V>>iterator(){return Collections.emptyIterator();}public boolean isEmpty(){return true;}}
