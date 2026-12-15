@@ -1,4 +1,4 @@
-# Evidencias y límites de validación — Release 2 Macarena
+# Evidencias y límites de validación — Release 2
 
 ## Qué se ejecutó en este entorno
 
