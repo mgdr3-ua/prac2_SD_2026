@@ -1,0 +1,143 @@
+# Solo ampliaciones Release 2 Macarena. NO reemplaza el compose.yaml de Monica.
+# Usar docker compose -f compose.yaml -f compose.macarena.yml ...
+services:
+  registry:
+    image: wm-registry:release2
+    build:
+      context: ./WM_Registry
+    ports:
+    - 8443:8443
+    environment:
+      WM_REGISTRY_KEYSTORE: /tls/registry.p12
+      WM_REGISTRY_KEYSTORE_PASSWORD: ${WM_REGISTRY_KEYSTORE_PASSWORD:?Configurar clave TLS Registry}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar clave alta}
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:?Configurar secreto interno}
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+      WM_REGISTRY_CERT_SANS: ${WM_REGISTRY_CERT_SANS:-dns:localhost,dns:registry,ip:127.0.0.1}
+      WM_REGISTRY_DATA: /data/registry.properties
+    volumes:
+    - registry_data:/data
+    - registry_tls:/tls
+    - registry_certs:/certs
+    restart: unless-stopped
+  weather:
+    image: wm-weather:release2
+    build:
+      context: ./WM_W
+    depends_on:
+      api-central:
+        condition: service_started
+    environment:
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+      WM_WEATHER_STATIONS: ${WM_WEATHER_STATIONS:-WS-01=Alicante,ES;WS-02=Elche,ES}
+      WM_WEATHER_ADMIN_KEY: ${WM_WEATHER_ADMIN_KEY:?Configurar clave administracion}
+      WM_WEATHER_DATA: /data/cities.properties
+      WM_WEATHER_CENTRAL_URL: http://api-central:8080
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:?Configurar token meteorologico}
+      WM_WEATHER_MENU: 'true'
+    volumes:
+    - weather_data:/data
+    ports:
+    - 127.0.0.1:8082:8082
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+  central:
+    environment:
+      WM_OPERARIOS: OP-01,OP-02,ADMIN
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:?Configurar token meteorologico}
+      WM_REGISTRY_URL: https://registry:8443
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:?Configurar secreto interno}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_TLS_KEYSTORE: /tls/central.p12
+      WM_TLS_KEYSTORE_PASSWORD: ${WM_TLS_KEYSTORE_PASSWORD:?Configurar clave TLS CENTRAL}
+      WM_TLS_CERT_SANS: ${WM_TLS_CERT_SANS:-dns:central,dns:localhost,ip:127.0.0.1}
+    volumes:
+    - central_data:/data
+    - registry_certs:/certs-registry:ro
+    - central_tls:/tls
+    - central_certs:/certs-central
+    depends_on:
+      registry:
+        condition: service_started
+  api-central:
+    environment:
+      PORT: '8080'
+      DB_PATH: /data/wm_central.db
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:?Configurar token meteorologico}
+      API_PANEL_TOKEN: ${API_PANEL_TOKEN:?Configurar token panel}
+      CENTRAL_ALERT_URL: http://central:8091/api/alertas
+      PANEL_USER: ${PANEL_USER:?Configurar usuario panel}
+      PANEL_PASSWORD: ${PANEL_PASSWORD:?Configurar clave panel}
+  monitor-ws01:
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_REGISTRY_URL: https://registry:8443
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar token alta}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+      WM_CENTRAL_CERT_FILE: /certs-central/central.crt
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+    volumes:
+    - registry_certs:/certs-registry:ro
+    - central_certs:/certs-central:ro
+    - monitor_ws01_data:/data
+    - ws01_keys:/run/wm-secrets
+    depends_on:
+      registry:
+        condition: service_started
+    stdin_open: true
+    tty: true
+  engine-ws01:
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+    - ws01_keys:/run/wm-secrets:ro
+    - engine_ws01_data:/data
+  monitor-ws02:
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_REGISTRY_URL: https://registry:8443
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar token alta}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+      WM_CENTRAL_CERT_FILE: /certs-central/central.crt
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+    volumes:
+    - registry_certs:/certs-registry:ro
+    - central_certs:/certs-central:ro
+    - monitor_ws02_data:/data
+    - ws02_keys:/run/wm-secrets
+    depends_on:
+      registry:
+        condition: service_started
+    stdin_open: true
+    tty: true
+  engine-ws02:
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+    - ws02_keys:/run/wm-secrets:ro
+    - engine_ws02_data:/data
+volumes:
+  registry_certs: {}
+  registry_data: {}
+  registry_tls: {}
+  central_tls: {}
+  central_certs: {}
+  monitor_ws01_data: {}
+  monitor_ws02_data: {}
+  engine_ws01_data: {}
+  engine_ws02_data: {}
+  ws01_keys: {}
+  ws02_keys: {}
+  weather_data: {}

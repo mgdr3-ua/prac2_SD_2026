@@ -1,0 +1,1 @@
+package org.apache.kafka.clients.consumer; public class ConsumerRecord<K,V>{public K key(){return null;}public V value(){return null;}}

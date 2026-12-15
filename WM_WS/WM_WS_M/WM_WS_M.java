@@ -1,184 +1,147 @@
+import java.io.*;
+import java.net.*;
+import java.util.Scanner;
+import java.util.concurrent.atomic.AtomicBoolean;
+/** Monitor de WS, TLS en modo strict y supervision TCP local independiente. */
+public final class WM_WS_M {
+    private static String hostCentral,idEstacion,ubicacion;
+    private static int portCentral;
+    private static boolean strict;
+    private static SeguridadWS security;
+    private static ConectorCentralTLS central;
+    private static final AtomicBoolean authenticated=new AtomicBoolean();
+    private static volatile String registryToken;
+    private static final Object authLock=new Object();
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
-
-/**
- * Implementa el Monitor de una estación de riego de WaterManagement.
- *
- * Se encarga de registrar la estación en CENTRAL mediante TCP y supervisar
- * periódicamente el funcionamiento de su Engine.
- * Utiliza mensajes PING para comprobar el estado del motor y comunica
- * a CENTRAL las incidencias detectadas y su posterior resolución.
- *
- * Permanece a la espera de nuevas conexiones si el Engine se desconecta,
- * permitiendo su reconexión sin reiniciar el Monitor.
- */
-public class WM_WS_M {
-
-    // Datos de conexión con CENTRAL e identificador de la estación supervisada.
-    private static String ipCentral;
-    private static int puertoCentral;
-    private static String idEstacion;
-
-    // Cada peticion al servidor de CENTRAL utiliza una conexion corta.
-
-    /**
-     * Envía una notificación a CENTRAL mediante una conexión TCP.
-     * Establece una conexión con tiempos máximos de espera de 3 segundos,
-     * transmite el mensaje y comprueba la respuesta recibida.
-     *
-     * La conexión se cierra automáticamente al finalizar la operación.
-     */
-    private static String describirMensaje(String mensaje) {
-        String[] campos = mensaje.split("#", -1);
-        if (campos.length == 3) {
-            String id = campos[1];
-            switch (campos[0]) {
-                case "REGISTRO": return "La estación " + id + " solicita registrarse desde " + campos[2] + ".";
-                case "ESTADO": return "La estación " + id + " comunica su nuevo estado: " + campos[2].replace('_', ' ') + ".";
-                case "AVERIA": return "FUGA".equals(campos[2])
-                        ? "Se ha detectado una fuga en la estación " + id + ". Se notifica a la Central."
-                        : "La estación " + id + " informa de que la avería ha sido resuelta.";
-                default: break;
-            }
-        }
-        return "La estación " + idEstacion + " ha enviado un mensaje no reconocido: "
-                + String.join(", ", campos) + ".";
-    }
-
-    private static boolean notificarCentral(String mensaje) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(ipCentral, puertoCentral), 3000);
-            socket.setSoTimeout(3000);
-            DataOutputStream salida = new DataOutputStream(socket.getOutputStream());
-            DataInputStream entrada = new DataInputStream(socket.getInputStream());
-            salida.writeUTF(mensaje);
-            salida.flush();
-            String respuesta = entrada.readUTF();
-            System.out.println(describirMensaje(mensaje));
-            String[] estadoRespuesta = respuesta.split("#", -1);
-            if (estadoRespuesta.length == 3) {
-                if ("OK".equals(estadoRespuesta[1])) {
-                    String[] datosEnviados = mensaje.split("#", -1);
-                    if (datosEnviados.length == 3 && "REGISTRO".equals(datosEnviados[0])) {
-                        System.out.println("La estación " + idEstacion + " se ha registrado correctamente desde " + datosEnviados[2] + ".");
-                    } else {
-                        System.out.println("La Central ha confirmado la operación de la estación " + idEstacion + ". " + estadoRespuesta[2] + ".");
-                    }
-                } else {
-                    System.out.println("La Central ha rechazado la operación de la estación " + idEstacion + ". Motivo: " + estadoRespuesta[2] + ".");
-                }
-            } else {
-                System.out.println("La Central ha enviado una respuesta no reconocida a la estación " + idEstacion + ".");
-            }
-            return respuesta.startsWith("STATUS#OK#");
-        } catch (IOException e) {
-            System.err.println("La estación " + idEstacion + " no puede comunicarse con la Central: " + e.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Punto de entrada del Monitor.
-     * Recibe los parámetros de conexión, registra la estación en CENTRAL
-     * y abre un servidor TCP para aceptar conexiones de su Engine.
-     *
-     * Una vez conectado, supervisa periódicamente su estado y notifica
-     * las incidencias o recuperaciones detectadas.
-     */
-    public static void main(String[] args) {
-
-        // Validación de los argumentos necesarios para iniciar el Monitor.
-        if (args.length != 4 && args.length != 5) {
-            System.out.println("Uso: java WM_WS_M <puerto_monitor> <ip_central> <puerto_central> <id_estacion> [ubicacion]");
-            return;
-        }
-
-        int puertoMonitor;
+    private static boolean comunicar(String legacy) {
         try {
-            puertoMonitor = Integer.parseInt(args[0]);
-            puertoCentral = Integer.parseInt(args[2]);
-        } catch (NumberFormatException e) {
-            System.err.println("Los puertos deben ser numeros.");
-            return;
+            String result;
+            if(strict) {
+                if(!authenticated.get())return false;
+                String wrapped=security.cifrar(legacy);
+                result=central.exchange(wrapped);
+                if(result.startsWith("DENEGADO|")) {
+                    System.err.println("CENTRAL rechazo mensaje del Monitor: "+result);
+                    if(result.contains("MENSAJE_NO_VALIDO"))authenticated.set(false);
+                    return false;
+                }
+                result=security.descifrar(result,null);
+            } else {
+                try(Socket socket=new Socket()) {
+                    socket.connect(new InetSocketAddress(hostCentral,portCentral),3500);
+                    socket.setSoTimeout(5000);
+                    DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+                    out.writeUTF(legacy);out.flush();
+                    result=new DataInputStream(socket.getInputStream()).readUTF();
+                }
+            }
+            boolean ok=result.startsWith("STATUS#OK#");
+            if(!ok)System.err.println("CENTRAL rechazo "+legacy.split("#")[0]+": "+result);
+            return ok;
+        }catch(Exception e){System.err.println("Monitor: CENTRAL no responde o mensaje invalido: "+e.getMessage());return false;}
+    }
+    private static boolean autenticar(boolean renovarToken) {
+        synchronized(authLock) {
+            if(!strict)return true;
+            try {
+                if(renovarToken) registryToken=RegistryClient.renew(idEstacion);
+                else registryToken=RegistryClient.ensureRegistered(idEstacion,ubicacion);
+                String response=central.exchange("AUTENTICAR|"+idEstacion+"|"+registryToken);
+                String[] r=response.split("\\|",-1);
+                if(r.length!=4 || !"AUTORIZADO".equals(r[0]) || !idEstacion.equals(r[1])) {
+                    authenticated.set(false);
+                    System.err.println("CENTRAL deniega autenticacion de "+idEstacion+": "+response);
+                    return false;
+                }
+                security.instalar(Integer.parseInt(r[2]),r[3]);
+                authenticated.set(true);
+                System.out.println("Monitor "+idEstacion+" autenticado por TLS; clave AES version "+r[2]+" instalada (no se muestra).");
+                return true;
+            }catch(Exception e) {
+                authenticated.set(false);
+                System.err.println("Monitor: imposible autenticar con CENTRAL/Registry: "+e.getMessage());return false;
+            }
         }
-        ipCentral = args[1];
-        idEstacion = args[3];
-        String ubicacion = args.length == 5 ? args[4] : "River Park";
-
-        // La estación debe registrarse correctamente antes de iniciar la supervisión.
-        if (!notificarCentral("REGISTRO#" + idEstacion + "#" + ubicacion)) {
-            System.err.println("No se ha podido registrar la estación " + idEstacion + ". El Monitor no se iniciará.");
-            return;
-        }
-
-        // Hasta recibir OK del Engine, CENTRAL no debe considerar la estacion disponible.
-        notificarCentral("ESTADO#" + idEstacion + "#DESCONECTADA");
-
-        // Servidor TCP que permanece escuchando conexiones del Engine.
-        try (ServerSocket servidor = new ServerSocket(puertoMonitor)) {
-            System.out.println("El Monitor de la estación " + idEstacion + " espera al Engine en el puerto " + puertoMonitor + ".");
-            boolean incidenciaNotificada = false;
-            while (!Thread.currentThread().isInterrupted()) {
-                System.out.println("La estación " + idEstacion + " está esperando la conexión o reconexión de su Engine.");
-                try (Socket engine = servidor.accept()) {
-                    engine.setSoTimeout(10000); // El primer arranque Kafka puede tardar unos segundos.
-                    DataInputStream entrada = new DataInputStream(engine.getInputStream());
-                    DataOutputStream salida = new DataOutputStream(engine.getOutputStream());
-
-                    // La identidad procede del Monitor, que ya se ha registrado en CENTRAL.
-                    salida.writeUTF("ID#" + idEstacion);
-                    salida.flush();
-                    System.out.println("El Engine de la estación " + idEstacion + " se ha conectado desde " + engine.getRemoteSocketAddress() + ".");
-                    boolean primerOK = true;
-
-                    // Supervisión periódica mediante intercambio de mensajes PING/OK.
-                    while (true) {
-                        salida.writeUTF("PING");
-                        salida.flush();
-                        String respuesta = entrada.readUTF();
-                        engine.setSoTimeout(3000);
-                        if ("OK".equals(respuesta)) {
-
-                            // Si existía una incidencia, se notifica su resolución a CENTRAL.
-                            if (incidenciaNotificada) {
-                                if (notificarCentral("AVERIA#" + idEstacion + "#RESUELTA")) {
-                                    incidenciaNotificada = false;
-                                }
-                            } else if (primerOK) {
-
-                                // La estación pasa a estar disponible tras el primer OK.
-                                notificarCentral("ESTADO#" + idEstacion + "#DISPONIBLE");
+    }
+    private static void menu() {
+        if(!strict)return;
+        Thread t=new Thread(()->{
+            Scanner in=new Scanner(System.in);
+            System.out.println("Monitor: 1=reautenticar con CENTRAL, 2=renovar token Registry y reautenticar");
+            while(in.hasNextLine()) {
+                String option=in.nextLine().trim();
+                if("1".equals(option))autenticar(false);
+                else if("2".equals(option))autenticar(true);
+                else System.out.println("Opciones disponibles: 1 / 2");
+            }
+        },"Menu-Monitor");t.setDaemon(true);t.start();
+    }
+    public static void main(String[] args) {
+        if(args.length!=4 && args.length!=5){System.out.println("Uso: WM_WS_M <puerto_monitor> <host_central> <puerto_central> <WS-ID> [ubicacion]");return;}
+        int portMonitor;
+        try{portMonitor=Integer.parseInt(args[0]);portCentral=Integer.parseInt(args[2]);}
+        catch(NumberFormatException e){System.err.println("Puertos invalidos");return;}
+        hostCentral=args[1];idEstacion=args[3];ubicacion=args.length==5?args[4]:"River Park";
+        strict=!"compat".equalsIgnoreCase(System.getenv().getOrDefault("WM_SECURITY_MODE","strict"));
+        security=new SeguridadWS(idEstacion);
+        try {
+            if(strict){
+                if(!RegistryClient.enabled())throw new IllegalStateException("WM_REGISTRY_URL obligatorio en modo strict");
+                central=new ConectorCentralTLS(hostCentral,portCentral);
+                if(!autenticar(false))throw new IllegalStateException("No se pudo completar autenticacion inicial");
+            }else {
+                // Compatibilidad Release 1 con alta HTTPS opcional para pruebas de regresion.
+                if(RegistryClient.enabled())RegistryClient.ensureRegistered(idEstacion,ubicacion);
+                if(!comunicar("REGISTRO#"+idEstacion+"#"+ubicacion))
+                    throw new IllegalStateException("Registro TCP inicial fallido");
+            }
+        }catch(Exception e){System.err.println("Monitor no se inicia sin autorizacion: "+e.getMessage());return;}
+        comunicar("ESTADO#"+idEstacion+"#DESCONECTADA");
+        menu();
+        try(ServerSocket server=new ServerSocket(portMonitor)) {
+            System.out.println("Monitor "+idEstacion+" escuchando Engine en "+portMonitor);
+            boolean issue=false;
+            while(!Thread.currentThread().isInterrupted()) {
+                try(Socket client=server.accept()){
+                    client.setSoTimeout(8000);
+                    DataInputStream in=new DataInputStream(client.getInputStream());
+                    DataOutputStream out=new DataOutputStream(client.getOutputStream());
+                    out.writeUTF("ID#"+idEstacion);out.flush();
+                    System.out.println("Engine "+idEstacion+" conectado.");
+                    boolean online=false;
+                    int heartbeats=0;
+                    while(true){
+                        out.writeUTF("PING");out.flush();
+                        String reply=in.readUTF();
+                        // Engine confirma el numero de version de clave realmente instalada.
+                        boolean ready= !strict && "OK".equals(reply) ||
+                                strict && reply.startsWith("OK#"+security.versionActual()+"#") && authenticated.get();
+                        boolean idle=!strict || reply.endsWith("#IDLE");
+                        if(ready){
+                            if(issue) {
+                                if(comunicar("AVERIA#"+idEstacion+"#RESUELTA")) issue=false;
                             }
-                            primerOK = false;
-                            System.out.println("El Monitor confirma que el Engine de la estación " + idEstacion + " funciona correctamente.");
-                        } else {
-
-                            // Una respuesta distinta de OK se interpreta como incidencia.
-                            if (!incidenciaNotificada) {
-                                incidenciaNotificada = notificarCentral("AVERIA#" + idEstacion + "#FUGA");
-                            }
-                            System.out.println("El Monitor ha detectado una incidencia en la estación " + idEstacion + ". Respuesta del Engine: " + respuesta + ".");
+                            // Heartbeat periódico de reconciliación: tras reiniciar CENTRAL
+                            // recupera el estado sin reiniciar Monitor ni Engine.
+                            // NO declarar disponible una estación que sigue regando.
+                            if(idle && !issue && ( !online || (++heartbeats % 10 == 0) )
+                                    && comunicar("ESTADO#"+idEstacion+"#DISPONIBLE"))online=true;
+                        }else if("KO".equals(reply)||"KO#FUGA".equals(reply)) {
+                            if(!issue)issue=comunicar("AVERIA#"+idEstacion+"#FUGA");
+                            online=false;
+                        }else {
+                            // NO confundir la clave no instalada con una fuga fisica.
+                            if(online){comunicar("ESTADO#"+idEstacion+"#FUERA_SERVICIO");online=false;}
+                            if(!authenticated.get())System.err.println("Monitor: reautenticacion necesaria (menu 1)");
                         }
                         Thread.sleep(1000);
                     }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } catch (IOException e) {
-                    // Incluye cierre de socket y timeout de respuesta: se trata como incidencia.
-                    System.err.println("Se ha perdido la conexión o respuesta del Engine de la estación " + idEstacion + ": " + e.getMessage());
-                    if (!incidenciaNotificada) {
-                        incidenciaNotificada = notificarCentral("AVERIA#" + idEstacion + "#FUGA");
-                    }
-                    // No salir: aceptar el siguiente Engine en el mismo puerto.
+                }catch(InterruptedException e){Thread.currentThread().interrupt();}
+                catch(IOException e){
+                    System.err.println("Engine desconectado: "+e.getMessage());
+                    if(!issue)issue=comunicar("AVERIA#"+idEstacion+"#FUGA");
                 }
             }
-        } catch (IOException e) {
-            System.err.println("No se pudo iniciar el Monitor de la estación " + idEstacion + ": " + e.getMessage());
-        }
+        }catch(IOException e){System.err.println("Monitor no pudo abrir socket: "+e.getMessage());}
     }
 }

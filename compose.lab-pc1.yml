@@ -1,0 +1,41 @@
+name: wm-lab-pc1
+services:
+  weather:
+    image: wm-weather:release2
+    build:
+      context: ./WM_W
+    environment:
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+      WM_WEATHER_STATIONS: ${WM_WEATHER_STATIONS:-WS-01=Alicante,ES;WS-02=Elche,ES}
+      WM_WEATHER_ADMIN_KEY: ${WM_WEATHER_ADMIN_KEY:?Configurar clave administracion}
+      WM_WEATHER_DATA: /data/cities.properties
+      WM_WEATHER_CENTRAL_URL: ${WM_API_CENTRAL_PUBLIC_URL:?Configurar API_Central accesible desde PC1}
+      WM_WEATHER_API_TOKEN: ${WM_WEATHER_API_TOKEN:?Configurar token meteorologico}
+      WM_WEATHER_MENU: 'true'
+    volumes:
+    - weather_data:/data
+    ports:
+    - 127.0.0.1:8082:8082
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+  fo-01:
+    image: wm-fo:local
+    build:
+      context: ./WM_FO
+    stdin_open: true
+    tty: true
+    command:
+    - ${WM_KAFKA_PUBLIC_ADDRESS:?Configurar Kafka AWS:9092}
+    - OP-01
+  fo-02:
+    image: wm-fo:local
+    stdin_open: true
+    tty: true
+    command:
+    - ${WM_KAFKA_PUBLIC_ADDRESS:?Configurar Kafka AWS:9092}
+    - OP-02
+    build:
+      context: ./WM_FO
+volumes:
+  weather_data: {}

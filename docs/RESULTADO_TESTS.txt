@@ -1,0 +1,14 @@
+test_01_registry_secure_flow (__main__.IntegrationTests.test_01_registry_secure_flow) ... ok
+test_02_registry_restart_persistence (__main__.IntegrationTests.test_02_registry_restart_persistence) ... ok
+test_02a_registry_token_renewal (__main__.IntegrationTests.test_02a_registry_token_renewal) ... ok
+test_03_registry_delete (__main__.IntegrationTests.test_03_registry_delete) ... ok
+test_03a_registry_expired_token (__main__.IntegrationTests.test_03a_registry_expired_token) ... ok
+test_04_weather_poll_and_change_city (__main__.IntegrationTests.test_04_weather_poll_and_change_city) ... ok
+test_05_weather_openweather_error_and_recovery (__main__.IntegrationTests.test_05_weather_openweather_error_and_recovery) ... ok
+test_06_weather_retry_if_central_unavailable (__main__.IntegrationTests.test_06_weather_retry_if_central_unavailable) ... ok
+test_07_monitor_uses_https_registry_and_persists_token (__main__.IntegrationTests.test_07_monitor_uses_https_registry_and_persists_token) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 19.280s
+
+OK

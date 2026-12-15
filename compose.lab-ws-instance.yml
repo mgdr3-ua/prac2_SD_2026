@@ -1,0 +1,51 @@
+services:
+  monitor:
+    image: wm-monitor:local
+    build:
+      context: ./WM_WS/WM_WS_M
+    command:
+    - '5001'
+    - ${WM_CENTRAL_PUBLIC_HOST:?DNS o IP de CENTRAL}
+    - '6000'
+    - ${WM_WS_ID:?ID por estacion}
+    - ${WM_WS_LOCATION:-Alicante}
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_REGISTRY_URL: ${WM_REGISTRY_PUBLIC_URL:?URL https publica de Registry}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar token alta}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+      WM_CENTRAL_CERT_FILE: /certs-central/central.crt
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+    volumes:
+    - ./certs/registry.crt:/certs-registry/registry.crt:ro
+    - ./certs/central.crt:/certs-central/central.crt:ro
+    - token_data:/data
+    - secret_key:/run/wm-secrets
+    stdin_open: true
+    tty: true
+  engine:
+    image: wm-engine:local
+    build:
+      context: ./WM_WS/WM_WS_E
+    stdin_open: true
+    tty: true
+    command:
+    - ${WM_KAFKA_PUBLIC_ADDRESS:?Kafka remoto}
+    - monitor
+    - '5001'
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+    - secret_key:/run/wm-secrets:ro
+    - engine_data:/data
+volumes:
+  token_data: {}
+  secret_key: {}
+  engine_data: {}

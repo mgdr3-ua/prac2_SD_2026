@@ -15,4 +15,15 @@
 
 # Logs
 *.log
+
+# Release 2: credenciales, base de registro y compilaciones
+.env
+**/data/
+**/target/
+*.p12
+*.jks
+*.pem
+*.key
+*.crt
+**/*.token
 .vs/

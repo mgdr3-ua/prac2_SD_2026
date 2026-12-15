@@ -61,10 +61,12 @@ public class WM_WS_E {
 
             // Estado de avería compartido entre los hilos de ejecución.
             AtomicBoolean averia = new AtomicBoolean(false);
-            try (MotorRiego motor = new MotorRiego(broker, idEstacion, averia)) {
+            boolean strict = !"compat".equalsIgnoreCase(System.getenv().getOrDefault("WM_SECURITY_MODE", "strict"));
+            SeguridadWS seguridad = new SeguridadWS(idEstacion);
+            try (MotorRiego motor = new MotorRiego(broker, idEstacion, averia, seguridad, strict)) {
 
                 // Hilo independiente que consume las órdenes recibidas desde Kafka.
-                Thread consumidor = new Thread(new ConsumidorKafka(broker, idEstacion, motor),
+                Thread consumidor = new Thread(new ConsumidorKafka(broker, idEstacion, motor, seguridad, strict),
                         "Kafka-Consumer-" + idEstacion);
                 consumidor.setDaemon(true);
                 consumidor.start();
@@ -117,7 +119,9 @@ public class WM_WS_E {
                     if ("PING".equals(mensaje)) {
 
                         // Responde OK si funciona correctamente o KO si existe una fuga.
-                        salida.writeUTF(averia.get() ? "KO" : "OK");
+                        int version = strict ? seguridad.versionActual() : 0;
+                        motor.actualizarClave(version);
+                        salida.writeUTF(averia.get() ? "KO" : strict ? (version > 0 ? "OK#" + version + (motor.estaRegando() ? "#REGANDO" : "#IDLE") : "SIN_CLAVE") : "OK");
                         salida.flush();
                     } else {
                         System.err.println("La estación " + idEstacion + " ha recibido un mensaje desconocido del Monitor: " + mensaje + ".");

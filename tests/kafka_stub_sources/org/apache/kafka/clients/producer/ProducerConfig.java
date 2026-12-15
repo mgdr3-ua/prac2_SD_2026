@@ -1,0 +1,1 @@
+package org.apache.kafka.clients.producer; public class ProducerConfig {public static final String BOOTSTRAP_SERVERS_CONFIG="bootstrap.servers",KEY_SERIALIZER_CLASS_CONFIG="key.serializer",VALUE_SERIALIZER_CLASS_CONFIG="value.serializer",ACKS_CONFIG="acks";}

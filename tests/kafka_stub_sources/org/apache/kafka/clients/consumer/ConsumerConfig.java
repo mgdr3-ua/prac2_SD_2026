@@ -1,0 +1,1 @@
+package org.apache.kafka.clients.consumer; public class ConsumerConfig {public static final String BOOTSTRAP_SERVERS_CONFIG="bootstrap.servers",GROUP_ID_CONFIG="group.id",KEY_DESERIALIZER_CLASS_CONFIG="key.deserializer",VALUE_DESERIALIZER_CLASS_CONFIG="value.deserializer",AUTO_OFFSET_RESET_CONFIG="auto.offset.reset",ENABLE_AUTO_COMMIT_CONFIG="enable.auto.commit";}

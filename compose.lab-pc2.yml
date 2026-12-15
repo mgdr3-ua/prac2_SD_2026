@@ -1,0 +1,101 @@
+name: wm-lab-pc2
+services:
+  monitor-ws01:
+    image: wm-monitor:local
+    build:
+      context: ./WM_WS/WM_WS_M
+    ports:
+    - 5001:5001
+    command:
+    - '5001'
+    - ${WM_CENTRAL_PUBLIC_HOST:?DNS o IP de CENTRAL}
+    - '6000'
+    - WS-01
+    - River Park
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_REGISTRY_URL: ${WM_REGISTRY_PUBLIC_URL:?URL https publica de Registry}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar token alta}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+      WM_CENTRAL_CERT_FILE: /certs-central/central.crt
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+    volumes:
+    - ./certs/registry.crt:/certs-registry/registry.crt:ro
+    - ./certs/central.crt:/certs-central/central.crt:ro
+    - monitor_ws01_data:/data
+    - ws01_keys:/run/wm-secrets
+    stdin_open: true
+    tty: true
+  engine-ws01:
+    image: wm-engine:local
+    build:
+      context: ./WM_WS/WM_WS_E
+    stdin_open: true
+    tty: true
+    command:
+    - ${WM_KAFKA_PUBLIC_ADDRESS:?Kafka AWS:9092}
+    - monitor-ws01
+    - '5001'
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+    - ws01_keys:/run/wm-secrets:ro
+    - engine_ws01_data:/data
+  monitor-ws02:
+    image: wm-monitor:local
+    ports:
+    - 5002:5002
+    command:
+    - '5002'
+    - ${WM_CENTRAL_PUBLIC_HOST:?DNS o IP de CENTRAL}
+    - '6000'
+    - WS-02
+    - Parque Sur
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_REGISTRY_URL: ${WM_REGISTRY_PUBLIC_URL:?URL https publica de Registry}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Configurar token alta}
+      WM_REGISTRY_CERT_FILE: /certs-registry/registry.crt
+      WM_REGISTRY_TOKEN_FILE: /data/registry.token
+      WM_CENTRAL_CERT_FILE: /certs-central/central.crt
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+      WM_REGISTRY_ADMIN_KEY: ${WM_REGISTRY_ADMIN_KEY:-}
+    volumes:
+    - ./certs/registry.crt:/certs-registry/registry.crt:ro
+    - ./certs/central.crt:/certs-central/central.crt:ro
+    - monitor_ws02_data:/data
+    - ws02_keys:/run/wm-secrets
+    stdin_open: true
+    tty: true
+  engine-ws02:
+    image: wm-engine:local
+    stdin_open: true
+    tty: true
+    command:
+    - ${WM_KAFKA_PUBLIC_ADDRESS:?Kafka AWS:9092}
+    - monitor-ws02
+    - '5002'
+    restart: unless-stopped
+    environment:
+      WM_SECURITY_MODE: ${WM_SECURITY_MODE:-strict}
+      WM_WS_KEY_FILE: /run/wm-secrets/ws.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+    - ws02_keys:/run/wm-secrets:ro
+    - engine_ws02_data:/data
+volumes:
+  monitor_ws01_data: {}
+  ws01_keys: {}
+  engine_ws01_data: {}
+  monitor_ws02_data: {}
+  ws02_keys: {}
+  engine_ws02_data: {}
