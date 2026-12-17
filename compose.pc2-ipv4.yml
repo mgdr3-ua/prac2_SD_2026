@@ -1,0 +1,7 @@
+﻿services:
+  monitor-ws01:
+    environment:
+      JAVA_TOOL_OPTIONS: '-Djava.net.preferIPv4Stack=true'
+  engine-ws01:
+    environment:
+      JAVA_TOOL_OPTIONS: '-Djava.net.preferIPv4Stack=true'
