@@ -249,7 +249,7 @@ public class BaseDatos {
                     ELSE 'DISPONIBLE'
                 END
                 WHERE id = ?
-                AND estado = 'DESCONECTADA'
+                AND estado IN ('DESCONECTADA', 'DISPONIBLE')
                 """;
 
             default -> sql = "UPDATE estaciones SET estado=? WHERE id=? AND estado!='FUGA'";

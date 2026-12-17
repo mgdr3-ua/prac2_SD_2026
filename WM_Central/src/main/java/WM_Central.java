@@ -2,6 +2,7 @@ import java.io.IOException; //gestionar errores de entrada o salida
 import java.net.ServerSocket; //crear el servidor que escucha conexiones entrantes en un puerto
 import java.net.Socket; //conexión entre el servidor y un cliente
 import java.sql.SQLException; //gestionar errores relacionados con la base de datos SQLite
+import javax.net.ssl.SSLServerSocket;
 
 public class WM_Central {
 
@@ -46,6 +47,7 @@ public class WM_Central {
             ReceptorAlertasClima.crearTabla();
             // Preparamos las claves de cifrado individuales de las estaciones.
             ClavesEstaciones.crearTabla();
+            NoncesCentral.crearTabla();
             BloqueosSeguridad.crearTabla();
             HistorialRiegos.crearTabla();
             BaseDatos.desconectarEstaciones(); // Al reiniciar CENTRAL, las estaciones todavía no están conectadas.
@@ -60,12 +62,13 @@ public class WM_Central {
             return;
         }
 
-        // Iniciamos el receptor REST interno antes de atender estaciones.
+        // El receptor meteorologico es obligatorio para la integracion
+        // con WM_W. Si falla, Central no puede considerarse operativa.
         try {
             ReceptorAlertasClima.iniciar();
         } catch (Exception error) {
-            System.err.println( "No se pudo iniciar el receptor meteorologico: " + error.getMessage());
-            return;
+            System.err.println("ERROR: no se pudo iniciar el receptor meteorologico: " + error.getMessage());
+            System.exit(1);
         }
 
         // Procesamos las alertas meteorologicas pendientes sin bloquear
@@ -75,9 +78,8 @@ public class WM_Central {
         coordinadorClima.setDaemon(true);
         coordinadorClima.start();
 
-        try (ServerSocket servidor = new ServerSocket(puerto)) {
-
-        System.out.println("Servidor iniciado correctamente.");
+        try (SSLServerSocket servidor = ServidorTLSCentral.crear(puerto)) {
+            System.out.println("Servidor iniciado correctamente.");
         
         // Registramos que central ha arrancado corerctamente y el puerto
         // donde escucha las conexiones
@@ -166,8 +168,8 @@ public class WM_Central {
             hilo.start();
         }
 
-        } catch (IOException e) {
-            System.out.println("ERROR en WM_Central: " + e.getMessage());
+        } catch (Exception e) {
+            System.err.println("ERROR al iniciar o ejecutar el servidor TLS de Central: " + e.getMessage());
         }
     }
 }

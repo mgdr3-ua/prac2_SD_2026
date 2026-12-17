@@ -1,6 +1,28 @@
 name: watermanagement
 
 services:
+  registry:
+    image: wm-registry:local
+    build:
+      context: ./WM_Registry
+    environment:
+      WM_REGISTRY_PORT: "8443"
+      WM_REGISTRY_KEYSTORE: /tls/registry.p12
+      WM_REGISTRY_KEYSTORE_PASSWORD: ${WM_REGISTRY_KEYSTORE_PASSWORD:?Falta contraseña de Registry}
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Falta clave de alta}
+      WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:?Falta clave interna}
+      WM_REGISTRY_DATA: /data/registry.properties
+    volumes:
+      - registry_tls:/tls
+      - registry_certs:/certs
+      - registry_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--cacert", "/certs/registry.crt", "https://registry:8443/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
   broker:
     image: apache/kafka:3.9.1
     hostname: broker
@@ -52,6 +74,8 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      registry:
+        condition: service_healthy
     ports:
       - "6000:6000"
     environment:
@@ -60,9 +84,12 @@ services:
       WM_REGISTRY_URL: ${WM_REGISTRY_URL:-https://registry:8443}
       WM_REGISTRY_INTERNAL_KEY: ${WM_REGISTRY_INTERNAL_KEY:-}
       WM_REGISTRY_CERT_FILE: /certs/registry.crt
+      WM_CENTRAL_KEYSTORE_FILE: /tls/central.p12
+      WM_CENTRAL_KEYSTORE_PASSWORD: ${WM_CENTRAL_KEYSTORE_PASSWORD:?Configura la contraseña TLS de Central}
     volumes:
       - central_data:/data
       - registry_certs:/certs:ro
+      - ./tls/central.p12:/tls/central.p12:ro
     stdin_open: true
     tty: true
     command: ["WM_Central", "6000", "broker:29092"]
@@ -112,14 +139,29 @@ services:
     command: ["PanelCentral"]
     tty: true
     profiles: ["panel"]
-
+  
   monitor-ws01:
     image: wm-monitor:local
     build:
       context: ./WM_WS/WM_WS_M
     depends_on:
+      registry:
+        condition: service_healthy
       central:
         condition: service_started
+    environment:
+      WM_CENTRAL_CERT_FILE: /tls/central.crt
+      WM_REGISTRY_URL: https://registry:8443
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Falta clave de alta}
+      WM_REGISTRY_TOKEN_FILE: /data/registry-WS-01.token
+      WM_WS_KEY_FILE: /security/estacion.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+      - ./tls/central.crt:/tls/central.crt:ro
+      - registry_certs:/certs:ro
+      - monitor_ws01_data:/data
+      - ws01_keys:/security
     ports:
       - "5001:5001"
     command: ["5001", "central", "6000", "WS-01", "River Park"]
@@ -134,6 +176,12 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
+    environment:
+      WM_WS_KEY_FILE: /security/estacion.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+      - ws01_keys:/security:ro
+      - engine_ws01_data:/data
     stdin_open: true
     tty: true
     command: ["broker:29092", "monitor-ws01", "5001"]
@@ -142,8 +190,23 @@ services:
   monitor-ws02:
     image: wm-monitor:local
     depends_on:
+      registry:
+        condition: service_healthy
       central:
         condition: service_started
+    environment:
+      WM_CENTRAL_CERT_FILE: /tls/central.crt
+      WM_REGISTRY_URL: https://registry:8443
+      WM_REGISTRY_CERT_FILE: /certs/registry.crt
+      WM_REGISTRY_ENROLL_KEY: ${WM_REGISTRY_ENROLL_KEY:?Falta clave de alta}
+      WM_REGISTRY_TOKEN_FILE: /data/registry-WS-02.token
+      WM_WS_KEY_FILE: /security/estacion.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+      - ./tls/central.crt:/tls/central.crt:ro
+      - registry_certs:/certs:ro
+      - monitor_ws02_data:/data
+      - ws02_keys:/security
     ports:
       - "5002:5002"
     command: ["5002", "central", "6000", "WS-02", "Parque Sur"]
@@ -156,6 +219,12 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
+    environment:
+      WM_WS_KEY_FILE: /security/estacion.key
+      WM_WS_NONCES_FILE: /data/nonces.log
+    volumes:
+      - ws02_keys:/security:ro
+      - engine_ws02_data:/data
     stdin_open: true
     tty: true
     command: ["broker:29092", "monitor-ws02", "5002"]
@@ -187,3 +256,11 @@ volumes:
   central_data:
   kafka_data:
   registry_certs:
+  registry_tls:
+  registry_data:
+  monitor_ws01_data:
+  monitor_ws02_data:
+  ws01_keys:
+  ws02_keys:
+  engine_ws01_data:
+  engine_ws02_data:

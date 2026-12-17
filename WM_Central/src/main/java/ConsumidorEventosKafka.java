@@ -30,9 +30,73 @@ public class ConsumidorEventosKafka extends Thread {
             while (!Thread.currentThread().isInterrupted()) {
                 var mensajes = consumidor.poll(Duration.ofMillis(1000));
                 for (ConsumerRecord<String, String> mensaje : mensajes) {
+                    
                     String contenido = mensaje.value();
+
+                    try {
+                        // La clave Kafka identifica la estacion emisora.
+                        String estacionKafka = mensaje.key();
+
+                        if (estacionKafka == null || !estacionKafka.matches("[A-Za-z0-9_-]{1,48}") || contenido == null) {
+                            throw new IllegalArgumentException("Identidad Kafka invalida");
+                        }
+
+                        String[] partesEnc = contenido.split("\\|", -1);
+
+                        if (partesEnc.length != 5 || !"ENC2".equals(partesEnc[0]) || !estacionKafka.equals(partesEnc[1])) {
+                            throw new IllegalArgumentException("Evento sin cifrar o identidad incorrecta");
+                        }
+
+                        // Solo se permite la clave AES vigente.
+                        ClavesEstaciones.Clave clave = ClavesEstaciones.vigente(estacionKafka);
+
+                        if (clave == null) {
+                            throw new IllegalStateException("Estacion sin clave AES vigente");
+                        }
+
+                        // AES-GCM comprueba la integridad y la version.
+                        String textoV2 = CifradoWS.descifrar(estacionKafka, clave.version(), clave.secreta(), contenido);
+
+                        // Recuperamos el mensaje para la logica existente.
+                        String evento = ProtocoloV2.aLegacy(textoV2);
+                        String[] camposEvento = evento.split("#", -1);
+
+                        // Todos los eventos admitidos identifican la
+                        // estacion en la tercera posicion.
+                        boolean eventoAdmitido =
+                                (camposEvento.length == 4
+                                    && ("INICIADO".equals(camposEvento[0])
+                                        || "RECHAZADO".equals(camposEvento[0])))
+                                || (camposEvento.length == 6
+                                    && "PROGRESO".equals(camposEvento[0]))
+                                || (camposEvento.length == 7
+                                    && "FINALIZADO".equals(camposEvento[0]))
+                                || (camposEvento.length == 3
+                                    && ("BLOQUEADA".equals(camposEvento[0])
+                                        || "ACTIVADA".equals(camposEvento[0])));
+
+                        if (!eventoAdmitido || !estacionKafka.equals(camposEvento[2])) {
+                            throw new IllegalArgumentException("Evento no permitido o identidad incoherente");
+                        }
+
+                        // Impedir que un evento valido se ejecute dos veces.
+                        // El registro se realiza despues de verificar GCM
+                        // y antes de ejecutar la operacion.
+                        boolean nuevo = NoncesCentral.registrar(estacionKafka, clave.version(), partesEnc[3]);
+
+                        if (!nuevo) {
+                            throw new IllegalStateException("Evento Kafka repetido");
+                        }
+                        contenido = evento;
+
+                    } catch (Exception error) {
+                        System.err.println("Evento Kafka seguro rechazado: " + error.getMessage());
+                        continue;
+                    }
+                    // La logica original recibe el evento descifrado.
                     System.out.println(TextoConsola.describir(contenido));
                     String[] c = contenido.split("#", -1);
+
                     try {
                         if (c.length == 4 && c[0].equals("INICIADO")) {
                             String sol = c[1], est = c[2], op = c[3];

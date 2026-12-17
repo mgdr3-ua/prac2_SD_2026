@@ -5,8 +5,36 @@ import java.io.DataOutputStream;
 import java.sql.SQLException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.Base64;
+import java.security.GeneralSecurityException;
 
 public class HiloCentral extends Thread {
+
+
+    private static void responderSeguro(
+            DataOutputStream salida,
+            String estacion,
+            ClavesEstaciones.Clave clave,
+            String respuesta
+    ) throws IOException {
+
+        if (estacion == null || clave == null) {
+            throw new IOException( "No existe una clave autenticada para responder");
+        }
+
+        try {
+            // Convertimos STATUS#... al protocolo V2.
+            String contenidoV2 = ProtocoloV2.desdeLegacy(respuesta);
+
+            // Ciframos utilizando la clave vigente de la estacion.
+            String cifrado = CifradoWS.cifrar(estacion, clave.version(), clave.secreta(), contenidoV2);
+            salida.writeUTF(cifrado);
+            salida.flush();
+
+        } catch (Exception error) {
+            throw new IOException("No se pudo cifrar la respuesta de Central", error);
+        }
+    }
 
     private Socket cliente;
     private final String kafka;
@@ -32,8 +60,142 @@ public void run() {
         // Esperamos a recibir un mensaje de la estación
         String mensaje = entrada.readUTF();
 
-        // Mostramos el mensaje recibido
-        System.out.println(TextoConsola.describir(mensaje));
+
+        // Autenticacion segura de la estacion mediante Registry.
+        // El token nunca se imprime ni se guarda en la auditoria.
+        if (mensaje.startsWith("AUTENTICAR|")) {
+
+            String[] partes = mensaje.split("\\|", -1);
+
+            if (partes.length != 3 || partes[1].isBlank() || partes[2].isBlank()) {
+
+                salida.writeUTF("DENEGADO|FORMATO_INVALIDO");
+                salida.flush();
+                return;
+            }
+
+            String estacion = partes[1];
+            String token = partes[2];
+            String ip = cliente.getInetAddress().getHostAddress();
+
+            try {
+                // Registry valida identidad y caducidad del token.
+                String ubicacionVerificada = VerificadorRegistry.verificar(estacion, token);
+                if (ubicacionVerificada == null) {
+
+                    Auditoria.registrar(estacion, ip, "AUTENTICACION_WS", "RECHAZADO", "Credencial no valida o caducada");
+
+                    salida.writeUTF("DENEGADO|TOKEN_INVALIDO");
+                    salida.flush();
+                    return;
+                }
+                
+                // La ubicacion procede de Registry, no del cliente.
+                // Registramos la estacion antes de entregar la clave AES.
+                BaseDatos.guardarEstacion(estacion, ubicacionVerificada);
+
+                Auditoria.registrar(estacion, ip, "REGISTRO_WS", "CORRECTO", "Estacion registrada tras autenticacion con Registry");
+
+                // Solo generamos la clave despues de autenticar.
+                ClavesEstaciones.Clave clave = ClavesEstaciones.renovar(estacion);
+
+                String claveBase64 = Base64.getEncoder().encodeToString(clave.secreta().getEncoded());
+
+                // La clave se entrega a Monitor por el canal TLS.
+                salida.writeUTF("AUTORIZADO|" + estacion + "|" + clave.version() + "|" + claveBase64);
+
+                salida.flush();
+
+                Auditoria.registrar(estacion, ip, "AUTENTICACION_WS", "CORRECTO", "Clave AES version " + clave.version() + " emitida");
+
+                System.out.println("Estacion " + estacion + " autenticada correctamente mediante Registry.");
+
+            } catch (Exception error) {
+                System.err.println("Error de autenticacion de " + estacion + ": " + error.getMessage());
+
+                try {
+                    Auditoria.registrar(estacion, ip, "AUTENTICACION_WS", "ERROR", "No se pudo completar la autenticacion");
+                } catch (Exception errorAuditoria) {
+                    System.err.println("No se pudo registrar la auditoria: " + errorAuditoria.getMessage());
+                }
+                salida.writeUTF("DENEGADO|ERROR_AUTENTICACION");
+                salida.flush();
+            }
+            return;
+        }
+        
+        String estacionSegura = null;
+        ClavesEstaciones.Clave claveSegura = null;
+
+        // En modo seguro no aceptamos operaciones antiguas sin cifrar.
+        if (!mensaje.startsWith("ENC2|")) {
+            salida.writeUTF("DENEGADO|MENSAJE_NO_VALIDO");
+            salida.flush();
+            return;
+        }
+
+        try {
+            String[] partesCifradas = mensaje.split("\\|", -1);
+
+            if (partesCifradas.length != 5) {
+                throw new GeneralSecurityException("Formato ENC2 incorrecto");
+            }
+
+            String estacionAutenticada = partesCifradas[1];
+            int versionRecibida = Integer.parseInt(partesCifradas[2]);
+
+            // Recuperamos exclusivamente la clave vigente de esa WS.
+            ClavesEstaciones.Clave clave = ClavesEstaciones.vigente(estacionAutenticada);
+
+            if (clave == null || clave.version() != versionRecibida) {
+                throw new GeneralSecurityException("Estacion sin clave vigente o version revocada");
+            }
+
+            // AES-GCM verifica integridad, estacion y version.
+            String contenidoV2 = CifradoWS.descifrar(estacionAutenticada, clave.version(), clave.secreta(), mensaje);
+
+            // Recuperamos el formato que entiende la logica existente.
+            String mensajeOriginal = ProtocoloV2.aLegacy(contenidoV2);
+
+            String[] camposValidados = mensajeOriginal.split("#", -1);
+
+            if (camposValidados.length != 3 || !estacionAutenticada.equals(camposValidados[1])) {
+                throw new GeneralSecurityException("Identidad de estacion incoherente");
+            }
+
+            String operacion = camposValidados[0];
+
+            if (!operacion.equals("ESTADO") && !operacion.equals("AVERIA") && !operacion.equals("SOLICITUD_RIEGO")) {
+                throw new GeneralSecurityException("Operacion no autorizada para Monitor");
+            }
+
+            // Registrar el nonce tras validar el cifrado y antes
+            // de ejecutar la operacion. SQLite impide duplicados.
+            boolean nuevo = NoncesCentral.registrar(estacionAutenticada, clave.version(), partesCifradas[3]);
+
+            if (!nuevo) {
+                throw new GeneralSecurityException("Mensaje repetido");
+            }
+
+            // Conservamos la identidad y la clave verificadas
+            // para cifrar posteriormente la respuesta.
+            estacionSegura = estacionAutenticada;
+            claveSegura = clave;
+
+            // Solo procesamos el contenido despues de todas las
+            // verificaciones anteriores.
+            mensaje = mensajeOriginal;
+
+            System.out.println(TextoConsola.describir(mensaje));
+
+        } catch (GeneralSecurityException | SQLException | IllegalArgumentException error) {
+
+            System.err.println("Mensaje seguro rechazado: " + error.getMessage());
+
+            salida.writeUTF("DENEGADO|MENSAJE_NO_VALIDO");
+            salida.flush();
+            return;
+        }
 
         // Separamos el mensaje utilizando # como delimitador
         String[] campos = mensaje.split("#", -1);
@@ -81,7 +243,7 @@ public void run() {
                         // Comprobación: no permitir iniciar un riego si la estación no está disponible.
                         if (nuevoEstado.equals("REGANDO") && !BaseDatos.estacionDisponible(idEstacion)) {
 
-                            salida.writeUTF("STATUS#ERROR#La estacion no esta disponible para regar");
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#La estacion no esta disponible para regar");
                             salida.flush();
                             return;
                         }
@@ -94,27 +256,26 @@ public void run() {
                              // Guardamos en la auditoria el cambio de estado de la estacion.
                             Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(), "CAMBIO_ESTADO", "CORRECTO", "Nuevo estado: " + nuevoEstado);
                             
-                            salida.writeUTF("STATUS#OK#Estado actualizado correctamente");
-                        } else {
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#OK#Estado actualizado correctamente");                        } else {
 
                             // Registramos los intentos de actualizar una estacion
                             // cuando no se ha podido realizar el cambio.
                             Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(), "CAMBIO_ESTADO", "RECHAZADO", "No se pudo actualizar al estado " + nuevoEstado);
                             
-                            salida.writeUTF("STATUS#ERROR#No se puede actualizar el estado de la estacion");
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#No se puede actualizar el estado de la estacion");
                         }
 
                     } catch (SQLException e) {
 
                         // Informamos del error si falla SQLite.
                         System.err.println("Error al actualizar el estado: " + e.getMessage());
-                        salida.writeUTF("STATUS#ERROR#No se pudo actualizar el estado");
+                        responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#No se pudo actualizar el estado");
                     }
 
                 } else {
 
                     // Rechazamos identificadores vacíos y estados desconocidos.
-                    salida.writeUTF("STATUS#ERROR#Datos de estado no validos");
+                    responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Datos de estado no validos");
                 }
 
                 salida.flush();
@@ -126,7 +287,7 @@ public void run() {
 
                 // Comprobamos que el ID y el tipo de avería sean válidos.
                 if (idEstacion.trim().isEmpty() || (!tipoAveria.equals("FUGA") && !tipoAveria.equals("RESUELTA"))) {
-                    salida.writeUTF("STATUS#ERROR#Datos de averia no validos");
+                    responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Datos de averia no validos");
                 } else {
                        
                     try {
@@ -155,20 +316,20 @@ public void run() {
                                 ? "FUGA_DETECTADA"
                                 : "AVERIA_RESUELTA", "CORRECTO", "Averia comunicada por la estacion " + idEstacion);
 
-                            salida.writeUTF("STATUS#OK#Averia procesada correctamente");
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#OK#Averia procesada correctamente");
 
                         } else {
 
                             // Registramos que no se ha podido procesar la averia.
                             Auditoria.registrar(idEstacion, cliente.getInetAddress().getHostAddress(),"PROCESAR_AVERIA","RECHAZADO","Tipo de averia: " + tipoAveria );
                             
-                            salida.writeUTF("STATUS#ERROR#Estacion no registrada");
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Estacion no registrada");
                         }
 
                     } catch (SQLException e) {
 
                         System.err.println("Error al procesar averia: " + e.getMessage());
-                        salida.writeUTF("STATUS#ERROR#No se pudo procesar la averia");
+                        responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#No se pudo procesar la averia");
                     }
                 }
                 salida.flush();
@@ -208,25 +369,25 @@ public void run() {
                 String idOperario = ubicacion;
 
                 if (idEstacion.trim().isEmpty() || idOperario.trim().isEmpty()) {
-                    salida.writeUTF("STATUS#ERROR#Datos de solicitud no validos");
+                    responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Datos de solicitud no validos");
                 } else {
                     try {
                         // Primero comprobamos que el operario esté registrado.
                         if (!BaseDatos.operarioRegistrado(idOperario)) {
-                            salida.writeUTF("STATUS#ERROR#Operario no registrado");
+                            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Operario no registrado");
                         } else {
                             // Si está registrado, comprobamos la disponibilidad de la estación.
                             boolean disponible = BaseDatos.estacionDisponible(idEstacion);
 
                             if (disponible) {
-                                salida.writeUTF("STATUS#OK#Estacion disponible");
+                                responderSeguro(salida, estacionSegura, claveSegura, "STATUS#OK#Estacion disponible");
                             } else {
-                                salida.writeUTF("STATUS#ERROR#Estacion no disponible");
+                                responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Estacion no disponible");
                             }
                         }
                     } catch (SQLException e) {
                         System.err.println("Error al consultar la solicitud de riego: " + e.getMessage());
-                        salida.writeUTF("STATUS#ERROR#No se pudo consultar la solicitud de riego");
+                        responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#No se pudo consultar la solicitud de riego");
                     }
                 }
                 salida.flush();
@@ -237,7 +398,7 @@ public void run() {
                 System.out.println("ERROR: datos de registro no validos.");
 
                 // Informamos al cliente de que el registro ha fallado
-                salida.writeUTF("STATUS#ERROR#Datos de registro no validos");
+                responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Datos de registro no validos");
                 salida.flush();
             }   
         
@@ -246,7 +407,7 @@ public void run() {
             System.out.println("ERROR: formato de mensaje incorrecto.");
 
             // Informamos al cliente del error de formato
-            salida.writeUTF("STATUS#ERROR#Formato de mensaje incorrecto");
+            responderSeguro(salida, estacionSegura, claveSegura, "STATUS#ERROR#Formato de mensaje incorrecto");
             salida.flush();
         }
 

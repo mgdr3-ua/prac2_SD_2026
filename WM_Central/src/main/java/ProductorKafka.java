@@ -54,20 +54,44 @@ public class ProductorKafka implements AutoCloseable {
     }
 
     // Envia una orden al motor de una estacion.
+    
+    // Enviamos las ordenes a Engine protegidas con AES-256-GCM.
+    // En modo seguro nunca publicamos una orden sin cifrar.
     public void enviarOrdenEstacion(String idEstacion, String mensaje) {
 
-        ProducerRecord<String, String> registro =
-                new ProducerRecord<>("ordenes-estaciones", idEstacion, mensaje);
+        try {
+            // Recuperamos la clave vigente de la estacion destinataria.
+            ClavesEstaciones.Clave clave = ClavesEstaciones.vigente(idEstacion);
 
-        productor.send(registro, (resultado, error) -> {
-            if (error != null) {
-                System.err.println("Error al enviar orden: "
-                        + error.getMessage());
-            } else {
-                System.out.println("Orden enviada a la estación " + idEstacion + ". " + TextoConsola.describir(mensaje));
+            if (clave == null) {
+                throw new IllegalStateException("La estacion " + idEstacion + " no tiene una clave AES vigente");
             }
-        });
+
+            // Convertimos el mensaje antiguo al protocolo V2.
+            String contenidoV2 = ProtocoloV2.desdeLegacy(mensaje);
+
+            // Ciframos la orden asociando estacion y version.
+            String mensajeCifrado = CifradoWS.cifrar(idEstacion, clave.version(), clave.secreta(), contenidoV2);
+
+            // Kafka recibe la trama ENC2, no la orden original.
+            ProducerRecord<String, String> registro =
+                    new ProducerRecord<>("ordenes-estaciones", idEstacion, mensajeCifrado);
+
+            productor.send(registro, (resultado, error) -> {
+
+                if (error != null) {
+                    System.err.println("Error al enviar orden cifrada a " + idEstacion + ": " + error.getMessage());
+                } else {
+                    System.out.println("Orden cifrada ENC2 enviada a " + idEstacion + " con clave AES version " + clave.version());
+                }
+            });
+
+        } catch (Exception error) {
+            // Nunca recurrimos al envio sin cifrar si AES falla.
+            throw new IllegalStateException("No se puede enviar la orden segura a " + idEstacion, error);
+        }
     }
+
     @Override
     public void close() {
         productor.close();

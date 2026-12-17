@@ -27,3 +27,6 @@
 *.crt
 **/*.token
 .vs/
+tls/*.p12
+tls/*.key
+tls/*.crt
