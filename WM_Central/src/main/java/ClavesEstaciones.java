@@ -99,10 +99,57 @@ public final class ClavesEstaciones {
                             version = resultado.getInt("version");
                         }
                     }
+                    // Si la estación había sido bloqueada por revocación AES,
+                    // retiramos únicamente ese bloqueo tras renovar la clave.
+                    try (PreparedStatement sentencia = conexion.prepareStatement("""
+                            UPDATE bloqueos_seguridad
+                            SET bloqueada = 0,
+                                motivo = '',
+                                actualizada_utc = ?
+                            WHERE estacion = ?
+                            AND bloqueada = 1
+                            AND motivo = 'CLAVE_REVOCADA'
+                            """)) {
 
+                        sentencia.setString(1, Instant.now().toString());
+                        sentencia.setString(2, estacion);
+                        sentencia.executeUpdate();
+                    }
+
+                    // Recalculamos la disponibilidad respetando los bloqueos
+                    // administrativos y las alertas meteorológicas.
+                    // No modificamos estados de fuga o desconexión.
+                    try (PreparedStatement sentencia = conexion.prepareStatement("""
+                            UPDATE estaciones
+                            SET estado = CASE
+                                WHEN bloqueada = 1
+                                OR EXISTS (
+                                    SELECT 1 FROM clima_ws
+                                    WHERE estacion = ? AND alerta = 1
+                                )
+                                OR EXISTS (
+                                    SELECT 1 FROM bloqueos_seguridad
+                                    WHERE estacion = ? AND bloqueada = 1
+                                )
+                                THEN 'FUERA_SERVICIO'
+                                ELSE 'DISPONIBLE'
+                            END
+                            WHERE id = ?
+                            AND estado = 'FUERA_SERVICIO'
+                            """)) {
+
+                        sentencia.setString(1, estacion);
+                        sentencia.setString(2, estacion);
+                        sentencia.setString(3, estacion);
+                        sentencia.executeUpdate();
+                    }
+
+                    // La renovación de la clave y la retirada del bloqueo
+                    // quedan confirmadas en la misma transacción SQLite.
                     conexion.commit();
 
                     return new Clave(version, nuevaClave);
+
 
                 } catch (Exception error) {
 
