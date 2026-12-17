@@ -1,4 +1,3 @@
-
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -38,8 +37,7 @@ public final class CifradoWS {
         cifrador.init(Cipher.ENCRYPT_MODE, clave, new GCMParameterSpec(TAG_BITS, nonce));
 
         // Autenticamos tambien la estacion y la version de la clave.
-        cifrador.updateAAD(cabecera(estacion, version).getBytes(StandardCharsets.UTF_8));
-
+        cifrador.updateAAD((estacion + "|" + version).getBytes(StandardCharsets.UTF_8));
         byte[] cifrado = cifrador.doFinal(mensaje.getBytes(StandardCharsets.UTF_8));
 
         return cabecera(estacion, version) + "|" + Base64.getEncoder().encodeToString(nonce) + "|" + Base64.getEncoder().encodeToString(cifrado);
@@ -81,8 +79,7 @@ public final class CifradoWS {
 
             descifrador.init(Cipher.DECRYPT_MODE, clave, new GCMParameterSpec(TAG_BITS, nonce));
 
-            descifrador.updateAAD(cabecera(estacionEsperada, versionEsperada).getBytes(StandardCharsets.UTF_8));
-
+            descifrador.updateAAD((estacionEsperada + "|" + versionEsperada).getBytes(StandardCharsets.UTF_8));
             byte[] resultado = descifrador.doFinal(contenido);
 
             return new String(resultado, StandardCharsets.UTF_8);
